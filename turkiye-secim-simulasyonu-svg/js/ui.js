@@ -113,20 +113,30 @@ function updatePartyControlsUI(activeInputPartyId = null) {
   renderAlliancesUI();
 }
 
+function formatUncertaintyLabel(val) {
+  const n = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+  if (n === 0) return '0 · Sabit';
+  if (n === 100) return '100 · Mutlak Rastgele';
+  if (n <= 20) return `${n} · Düşük`;
+  if (n <= 50) return `${n} · Orta`;
+  if (n <= 85) return `${n} · Yüksek`;
+  return `${n} · Kaotik`;
+}
+
 function updateUncertaintyUI() {
   const sim = state.sim;
   if (!sim) return;
 
   document.getElementById('uncertaintyNationalSlider').value = state.uncertaintyNational;
   document.getElementById('uncertaintyProvinceSlider').value = state.uncertaintyProvince;
-  document.getElementById('uncertaintyNationalLabel').textContent = `${state.uncertaintyNational.toFixed(1)} puan`;
-  document.getElementById('uncertaintyProvinceLabel').textContent = `${state.uncertaintyProvince.toFixed(1)} puan`;
+  document.getElementById('uncertaintyNationalLabel').textContent = formatUncertaintyLabel(state.uncertaintyNational);
+  document.getElementById('uncertaintyProvinceLabel').textContent = formatUncertaintyLabel(state.uncertaintyProvince);
   document.getElementById('ipfToggle').checked = state.ipfEnabled;
 
   const bar = document.getElementById('uncertaintyStatsBar');
   const modeText = sim.isStochastic
     ? `Stokastik (#${state.drawCount || 1} · Tohum: ${state.simSeed})`
-    : 'Deterministik (Hata Payı: 0)';
+    : 'Deterministik (Belirsizlik: 0/100)';
   const ipfText = sim.ipfApplied
     ? sim.hasMultiMemberVoteGroup
       ? `IPF (2 Aşama): ${sim.ipfStage1Iterations}+${sim.ipfStage2Iterations} adım (maks hata %${sim.ipfMaxErrPct.toFixed(3)})`

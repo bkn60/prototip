@@ -63,9 +63,9 @@ function rerollScenario() {
   state.simSeed = (Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0;
   state.drawCount += 1;
   if (state.uncertaintyNational === 0 && state.uncertaintyProvince === 0) {
-    state.uncertaintyNational = 1.6;
-    state.uncertaintyProvince = 2.5;
-    showToast('Örneklem çekmek için varsayılan belirsizlik (±1.6 ulusal / ±2.5 il) açıldı.');
+    state.uncertaintyNational = 15;
+    state.uncertaintyProvince = 20;
+    showToast('Örneklem çekmek için varsayılan belirsizlik (15/100 ulusal · 20/100 il) açıldı.');
   }
   recomputeAndRender();
 }
@@ -166,7 +166,6 @@ function bindAllEvents() {
   document.getElementById('alliancePreset2023Btn').addEventListener('click', applyAlliancePreset2023);
   document.getElementById('allianceClearBtn').addEventListener('click', () => {
     state.alliances = [];
-    state.voteGroups = [];
     recomputeAndRender();
   });
   document.getElementById('addAllianceBtn').addEventListener('click', () => {

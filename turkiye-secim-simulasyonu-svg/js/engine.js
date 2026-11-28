@@ -1319,7 +1319,7 @@ function runSimulation() {
   const rng = createMulberry32(state.simSeed);
   const sampledNational =
     state.uncertaintyNational > 0
-      ? sampleDirichletFromPct(normTarget, state.uncertaintyNational, rng)
+      ? sampleDirichletFromPct(normTarget, state.uncertaintyNational, rng, true)
       : { ...normTarget };
 
   // Parti bazında ulusal artış/azalış meta bilgileri

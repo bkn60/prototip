@@ -44,32 +44,77 @@ function sampleGamma(shape, rng) {
   return shape;
 }
 
-// Genelleştirilmiş Dirichlet örneklemesi (hem partiler hem oy grupları hem grup içi oranlar için)
-function sampleDirichletFromKeys(pctObj, keys, sigmaPoints, rng) {
-  if (!sigmaPoints || sigmaPoints <= 0) {
+/**
+ * Genelleştirilmiş 0–100 Belirsizlik Dirichlet Örneklemesi:
+ * - level = 0   -> Hiçbir değişim yok (deterministik, girdi aynen döner)
+ * - 0 < level < 100 -> Önsel dağılım (pctObj) ile tekdüze simpleks arasında pürüzsüz geçiş:
+ *     u = level / 100, lam = u^3, alpha0 = K + 25 * ((1 - u) / u)^2
+ *     alpha_k = alpha0 * ((1 - lam) * p_k + lam * (1 / K))
+ * - level = 100 -> Mutlak rastgelelik: Dir(1, 1, ..., 1) (simpleks üzerinde tam tekdüze dağılım)
+ */
+function sampleDirichletFromKeys(pctObj, keys, uncertaintyLevel, rng, includeZeroAtMax = false) {
+  const level = Math.max(0, Math.min(100, Number(uncertaintyLevel) || 0));
+  if (level <= 0) {
     const copy = {};
     for (const k of keys) copy[k] = pctObj[k] || 0;
     return copy;
   }
-  const activeKeys = keys.filter((k) => (pctObj[k] || 0) > 1e-7);
+
+  const u = level / 100;
+  const isAbsoluteRandom = u >= 0.999999;
+
+  const activeKeys =
+    isAbsoluteRandom && includeZeroAtMax
+      ? keys.slice()
+      : keys.filter((k) => (pctObj[k] || 0) > 1e-7);
+
   if (activeKeys.length <= 1) {
     const copy = {};
     for (const k of keys) copy[k] = pctObj[k] || 0;
     return copy;
   }
-  const s = sigmaPoints / 100;
-  // Referans büyük bileşen (p=0.25) standart sapmasını s değerine hizala
-  const kappa = Math.max(4, (0.25 * 0.75) / (s * s) - 1);
-  const totalIn = activeKeys.reduce((acc, k) => acc + (pctObj[k] || 0), 0);
+
+  const K = activeKeys.length;
+  const rawTotalIn = activeKeys.reduce((acc, k) => acc + Math.max(0, pctObj[k] || 0), 0);
+  const totalIn =
+    rawTotalIn > 1e-9
+      ? rawTotalIn
+      : isAbsoluteRandom && includeZeroAtMax
+        ? 100
+        : 0;
+
+  if (totalIn <= 1e-9) {
+    const copy = {};
+    for (const k of keys) copy[k] = 0;
+    return copy;
+  }
+
   const draws = {};
   let sum = 0;
-  for (const k of activeKeys) {
-    const prob = Math.max(1e-5, (pctObj[k] || 0) / totalIn);
-    const alpha = Math.max(0.05, prob * kappa);
-    const g = sampleGamma(alpha, rng);
-    draws[k] = g;
-    sum += g;
+
+  if (isAbsoluteRandom) {
+    // Mutlak rastgelelik: Dir(1, 1, ..., 1) — Gamma(1, 1) = Exp(1) = -ln(U)
+    for (const k of activeKeys) {
+      const g = -Math.log(Math.max(1e-12, rng()));
+      draws[k] = g;
+      sum += g;
+    }
+  } else {
+    const lam = u * u * u;
+    const ratio = (1 - u) / u;
+    const alpha0 = K + 25 * ratio * ratio;
+    const invK = 1 / K;
+
+    for (const k of activeKeys) {
+      const prob = Math.max(1e-6, (pctObj[k] || 0) / totalIn);
+      const pEff = (1 - lam) * prob + lam * invK;
+      const alpha = Math.max(0.05, alpha0 * pEff);
+      const g = sampleGamma(alpha, rng);
+      draws[k] = g;
+      sum += g;
+    }
   }
+
   const out = {};
   for (const k of keys) {
     if (draws[k] === undefined) {
@@ -81,9 +126,9 @@ function sampleDirichletFromKeys(pctObj, keys, sigmaPoints, rng) {
   return out;
 }
 
-// Dirichlet dağılımı: ortalama = pctObj (%), odaklanmış yoğunluk = kappa (PARTIES için kısayol)
-function sampleDirichletFromPct(pctObj, sigmaPoints, rng) {
-  return sampleDirichletFromKeys(pctObj, PARTIES.map((p) => p.id), sigmaPoints, rng);
+// Dirichlet dağılımı (PARTIES için 0–100 belirsizlik kısayolu)
+function sampleDirichletFromPct(pctObj, uncertaintyLevel, rng, includeZeroAtMax = false) {
+  return sampleDirichletFromKeys(pctObj, PARTIES.map((p) => p.id), uncertaintyLevel, rng, includeZeroAtMax);
 }
 
 /**

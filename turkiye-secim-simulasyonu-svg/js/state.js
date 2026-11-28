@@ -13,8 +13,8 @@ const state = {
   nextAllianceSeq: 1,
   voteGroups: [],         // [{ id, name, color, members: ['mhp', 'iyi', 'zp'] }]
   nextVoteGroupSeq: 1,
-  uncertaintyNational: 0, // Ulusal ±σ (puan)
-  uncertaintyProvince: 0, // İl bazlı ±σ (puan)
+  uncertaintyNational: 0, // Ulusal belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik)
+  uncertaintyProvince: 0, // İl bazlı belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik)
   ipfEnabled: true,       // IPF (RAS) ulusal dengeleme
   simSeed: 20230514,      // Deterministik PRNG tohumu
   drawCount: 0,
