@@ -5,7 +5,7 @@
  *************************************************************************/
 const PARTIES = [
   { id: 'akp', name: 'Adalet ve Kalkınma Partisi', short: 'AKP', color: '#F59E0B', base: 35.62 },
-  { id: 'chp', name: 'Cumhuriyet Halk Partisi', short: 'CHP', color: '#E11D48', base: 25.35 },
+  { id: 'chp', name: 'YEP', short: 'YEP', color: '#E11D48', base: 25.35 },
   { id: 'mhp', name: 'Milliyetçi Hareket Partisi', short: 'MHP', color: '#B91C1C', base: 10.07 },
   { id: 'iyi', name: 'İYİ Parti', short: 'İYİ', color: '#0284C7', base: 9.69 },
   { id: 'dem', name: 'DEM Parti (Yeşil Sol)', short: 'DEM', color: '#7E22CE', base: 8.82 },

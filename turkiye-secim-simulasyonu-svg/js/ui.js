@@ -25,7 +25,7 @@ function buildPartyControlsOnce() {
               value="${state.targetVotes[p.id].toFixed(1)}"
               class="w-16 px-1.5 py-0.5 text-right text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
-            <span data-party-sim="${p.id}" class="text-[10px] font-semibold text-slate-500 w-11 text-right"></span>
+            <span data-party-sim="${p.id}" class="text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200/70 px-1.5 py-0.5 rounded-md w-12 text-right" title="Simülasyonda çıkan ülke geneli oy oranı"></span>
           </div>
         </div>
         <input
@@ -569,12 +569,14 @@ function renderSummaryCards() {
         isMilliBakiye && (sim.nationalRemainderSeats[p.id] || 0) > 0
           ? `<span class="text-[10px] text-indigo-700 font-semibold">[${sim.stage1SeatsByParty[p.id]}+${sim.nationalRemainderSeats[p.id]}MB]</span>`
           : '';
+      const natPct = sim.weightedNational[p.id] || 0;
       return `
         <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200/80">
           <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${p.color}"></span>
           <span class="font-extrabold text-slate-900">${p.short}</span>
           <span class="font-black text-slate-950">${mv}</span>
           ${diffHtml}
+          <span class="text-[10.5px] font-semibold text-slate-500">· %${natPct.toFixed(1)}</span>
           ${mbSub}
         </div>
       `;
@@ -626,7 +628,88 @@ function renderSummaryCards() {
     )
     .join('');
 
+  renderNationalVotesCard();
   renderMilliBakiyeInspector();
+}
+
+function renderNationalVotesCard() {
+  const sim = state.sim;
+  if (!sim) return;
+  const barEl = document.getElementById('nationalVoteBar');
+  const gridEl = document.getElementById('nationalVoteGrid');
+  const totalBadgeEl = document.getElementById('nationalVoteTotalBadge');
+  if (!barEl || !gridEl) return;
+
+  const eligibleSet = new Set(sim.eligibleParties);
+  const sorted = PARTIES.map((p) => {
+    const pct = sim.weightedNational[p.id] || 0;
+    const targetPct = sim.normTarget ? (sim.normTarget[p.id] || 0) : (state.targetVotes[p.id] || 0);
+    const diffBase = pct - p.base;
+    const diffTarget = pct - targetPct;
+    const seats = sim.seatsTotal[p.id] || 0;
+    const belowThreshold = state.thresholdEnabled && p.id !== 'diger' && !eligibleSet.has(p.id);
+    return { p, pct, targetPct, diffBase, diffTarget, seats, belowThreshold };
+  }).sort((a, b) => b.pct - a.pct);
+
+  if (totalBadgeEl) {
+    const validM = (sim.totalWeightedVotes || 0) / 1e6;
+    const modeNote = sim.isStochastic
+      ? (sim.ipfApplied ? 'Stokastik · IPF Açık' : 'Stokastik · IPF Kapalı')
+      : (sim.ipfApplied ? 'Deterministik · IPF Açık' : 'Deterministik · IPF Kapalı');
+    totalBadgeEl.textContent = `${modeNote} · ~${validM.toFixed(1)}M geçerli oy`;
+  }
+
+  barEl.innerHTML = sorted
+    .filter((item) => item.pct > 0.05)
+    .map(({ p, pct }) => `
+      <div
+        style="width:${pct.toFixed(3)}%; background:${p.color}"
+        class="h-full flex items-center justify-center text-[9.5px] font-black text-white overflow-hidden transition-all duration-300 border-r border-white/25 last:border-0"
+        title="${p.name}: %${pct.toFixed(2)}"
+      >
+        ${pct >= 6.0 ? `${p.short} %${pct.toFixed(1)}` : ''}
+      </div>
+    `)
+    .join('');
+
+  gridEl.innerHTML = sorted
+    .map(({ p, pct, targetPct, diffBase, diffTarget, seats, belowThreshold }) => {
+      const bSign = diffBase > 0.005 ? '+' : '';
+      const bCls =
+        diffBase > 0.005 ? 'text-emerald-600' : diffBase < -0.005 ? 'text-rose-600' : 'text-slate-400';
+
+      const showTargetDelta = Math.abs(diffTarget) >= 0.05;
+      const tSign = diffTarget > 0 ? '+' : '';
+      const targetLine = showTargetDelta
+        ? `<div class="text-[9.5px] font-semibold text-indigo-700 truncate" title="Hedef: %${targetPct.toFixed(2)} (Fark: ${tSign}${diffTarget.toFixed(2)})">Hdf %${targetPct.toFixed(1)} (${tSign}${diffTarget.toFixed(1)})</div>`
+        : `<div class="text-[9.5px] text-slate-400 truncate">2023: %${p.base.toFixed(1)}</div>`;
+
+      const statusPill = belowThreshold
+        ? `<span class="text-[9px] font-bold px-1 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">Baraj Altı</span>`
+        : seats > 0
+          ? `<span class="text-[9.5px] font-bold text-slate-600">${seats} MV</span>`
+          : `<span class="text-[9.5px] text-slate-400">0 MV</span>`;
+
+      return `
+        <div class="p-2 rounded-xl border ${
+          belowThreshold ? 'border-rose-200/80 bg-rose-50/20' : 'border-slate-200 bg-slate-50/60'
+        } flex flex-col justify-between gap-0.5">
+          <div class="flex items-center justify-between gap-1">
+            <span class="inline-flex items-center gap-1 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${p.color}"></span>
+              <span class="text-[11px] font-extrabold text-slate-900 truncate">${p.short}</span>
+            </span>
+            ${statusPill}
+          </div>
+          <div class="flex items-baseline justify-between gap-1 mt-0.5">
+            <span class="text-sm font-black text-slate-950">%${pct.toFixed(2)}</span>
+            <span class="text-[10px] font-bold ${bCls}" title="2023'e göre fark">${bSign}${diffBase.toFixed(1)}</span>
+          </div>
+          ${targetLine}
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function renderMilliBakiyeInspector() {

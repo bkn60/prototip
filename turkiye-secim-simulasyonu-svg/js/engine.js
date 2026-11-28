@@ -1725,6 +1725,8 @@ function runSimulation() {
 
   return {
     totalTarget,
+    normTarget,
+    totalWeightedVotes: totalWeightedSum,
     totalNationalDrop,
     partyMeta,
     isStochastic,
