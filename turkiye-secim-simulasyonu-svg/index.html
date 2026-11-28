@@ -34,7 +34,7 @@
             Türkiye Seçim Simülasyonu
           </h1>
           <p class="text-[11px] sm:text-xs text-slate-500 truncate">
-            2023 Bazlı Oransal Model · Dirichlet + IPF Belirsizlik · İttifak Sistemi · D'Hondt &amp; 4 Aşamalı Milli Bakiye
+            2023 Bazlı Oransal &amp; 2 Aşamalı Grup Modeli · Dirichlet + IPF · İttifak Sistemi · D'Hondt &amp; Milli Bakiye
           </p>
         </div>
       </div>
@@ -86,6 +86,13 @@
           <div class="font-bold text-slate-900">4. &amp; 5. Aşama: Optimal İl Dağıtımı (SPFA)</div>
           <p class="leading-relaxed">
             <span class="font-semibold">4. Aşama (Bakiye Vekillerinin İllere Optimal Dağıtımı):</span> Ülke hedefine ulaşamayan partilerin kalan hakları (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">bₚ = Fₚ - D'ₚ</code>), boş koltuğu bulunan illere Minimum Maliyetli Maksimum Akış (SPFA) ile toplam <span class="font-semibold">Kota Yakınlığı</span> (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Σ Rᵢ,ₚ / Qᵢ</code>) maksimize edilerek dağıtılır.
+          </p>
+        </div>
+
+        <div class="bg-white p-3.5 rounded-xl border border-teal-200 bg-teal-50/30 md:col-span-2 xl:col-span-4 space-y-1.5">
+          <div class="font-bold text-teal-950">5. Oy Dağıtım Grupları (2 Aşamalı Hiyerarşik İl Dağıtımı)</div>
+          <p class="leading-relaxed">
+            Oy Dağıtım Grupları, ittifaklardan farklı olarak <span class="font-semibold">seçim sistemini (baraj veya vekil havuzunu) değil</span>, ulusal hedeflerin 81 ile nasıl dağıtılacağını belirler. (1) Önce oluşturulan gruplar ve grupsuz tekil partiler kendi aralarında yarıştırılarak her grubun her ildeki toplam oy oranı (<code class="px-1 bg-white rounded font-mono text-[11px]">Gᵢ,g</code>) hesaplanır ve IPF açıksa ulusal grup hedeflerine dengelenir. (2) Ardından her grubun kendi içindeki partiler, kendi il oranları ve ulusal hedefleriyle yeniden hesaplanarak o ildeki <span class="font-semibold">grup toplamına uyacak şekilde</span> dengelenir. Böylece örneğin aynı bloktaki bir partiden düşen oylar, başka bloklara sızmak yerine öncelikle kendi grubu içinde yer değiştirir.
           </p>
         </div>
 
@@ -299,6 +306,47 @@
 
           <!-- Canlı Performans ve Durum Satırı -->
           <div id="uncertaintyStatsBar" class="text-[10px] font-medium text-indigo-900/80 bg-white/80 border border-indigo-200/70 rounded-lg px-2.5 py-1.5 tabular-nums flex flex-wrap items-center justify-between gap-1">
+            <!-- JS ile doldurulur -->
+          </div>
+        </div>
+
+        <!-- OY DAĞITIM GRUPLARI (2 AŞAMALI OY MODELİ) -->
+        <div class="p-3.5 rounded-xl border border-teal-200 bg-teal-50/50 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-teal-600"></span>
+              <span class="text-xs font-extrabold text-teal-950">Oy Dağıtım Grupları</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="voteGroupPresetBtn" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white hover:bg-teal-100 text-teal-900 border border-teal-300 transition">
+                Blok Şablonu
+              </button>
+              <button id="voteGroupClearBtn" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition">
+                Temizle
+              </button>
+            </div>
+          </div>
+
+          <p class="text-[10.5px] text-teal-900/80 leading-snug">
+            Seçim sistemini değil <strong>il oy dağıtımını</strong> etkiler. Önce grupların il oyu bulunur, sonra aynı gruptaki partiler grup toplamına göre dengelenir.
+          </p>
+
+          <!-- Yeni Grup Ekleme Satırı -->
+          <div class="flex items-center gap-1.5">
+            <input
+              id="newVoteGroupNameInput"
+              type="text"
+              maxlength="28"
+              placeholder="Yeni grup adı (örn. Milliyetçi Blok)..."
+              class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-teal-200 bg-white text-[11px] font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            <button id="addVoteGroupBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white transition shrink-0 shadow-xs">
+              + Ekle
+            </button>
+          </div>
+
+          <!-- Grup Kartları Listesi -->
+          <div id="voteGroupsListContainer" class="space-y-2 max-h-64 overflow-y-auto custom-scroll pr-0.5">
             <!-- JS ile doldurulur -->
           </div>
         </div>
