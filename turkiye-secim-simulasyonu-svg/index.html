@@ -205,6 +205,31 @@
       </div>
     </section>
 
+    <!-- ÜLKE GENELİ ÇIKAN OY ORANLARI KARTI -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">Ülke Geneli Simülasyon Oy Oranları</h2>
+          <p class="text-[11px] text-slate-500">
+            81 ilin geçerli oy ağırlıklı toplamına göre simülasyonda fiilen çıkan Türkiye geneli oy dağılımı
+          </p>
+        </div>
+        <div id="nationalVoteTotalBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+          —
+        </div>
+      </div>
+
+      <!-- %100 Ülke Geneli Oy Yığılmış Çubuğu -->
+      <div id="nationalVoteBar" class="w-full h-5 rounded-lg overflow-hidden flex bg-slate-100 border border-slate-200 shadow-inner">
+        <!-- JS ile doldurulur -->
+      </div>
+
+      <!-- Tüm Partilerin Ülke Geneli Çıkan Oy Kartları -->
+      <div id="nationalVoteGrid" class="grid grid-cols-2 sm:grid-cols-5 xl:grid-cols-10 gap-2 tabular-nums">
+        <!-- JS ile doldurulur -->
+      </div>
+    </section>
+
     <!-- ORTA ANA BÖLÜM: SOL KONTROL PANELİ + SAĞ HARİTA & İL KANITI -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
@@ -224,7 +249,7 @@
               2023 Gerçek
             </button>
             <button type="button" data-preset="chpLead" class="preset-btn px-2.5 py-1.5 rounded-xl font-bold bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 transition">
-              CHP Önde (%34)
+              YEP Önde (%34)
             </button>
             <button type="button" data-preset="neckAndNeck" class="preset-btn px-2.5 py-1.5 rounded-xl font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition">
               Başabaş (%31-%31)
@@ -562,7 +587,7 @@
               <th class="py-2 px-2 text-center">MV</th>
               <th class="py-2 px-2">1. Parti</th>
               <th class="py-2 px-2 text-right">AKP</th>
-              <th class="py-2 px-2 text-right">CHP</th>
+              <th class="py-2 px-2 text-right">YEP</th>
               <th class="py-2 px-2 text-right">MHP</th>
               <th class="py-2 px-2 text-right">İYİ</th>
               <th class="py-2 px-2 text-right">DEM</th>
