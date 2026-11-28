@@ -109,6 +109,7 @@ function updatePartyControlsUI(activeInputPartyId = null) {
   }
 
   updateUncertaintyUI();
+  renderVoteGroupsUI();
   renderAlliancesUI();
 }
 
@@ -127,12 +128,165 @@ function updateUncertaintyUI() {
     ? `Stokastik (#${state.drawCount || 1} · Tohum: ${state.simSeed})`
     : 'Deterministik (Hata Payı: 0)';
   const ipfText = sim.ipfApplied
-    ? `IPF: ${sim.ipfIterations} adım (maks hata %${sim.ipfMaxErrPct.toFixed(3)})`
+    ? sim.hasMultiMemberVoteGroup
+      ? `IPF (2 Aşama): ${sim.ipfStage1Iterations}+${sim.ipfStage2Iterations} adım (maks hata %${sim.ipfMaxErrPct.toFixed(3)})`
+      : `IPF: ${sim.ipfIterations} adım (maks hata %${sim.ipfMaxErrPct.toFixed(3)})`
     : 'IPF: Kapalı';
   bar.innerHTML = `
     <span>${modeText}</span>
     <span>${ipfText} · ${sim.elapsedMs.toFixed(1)} ms</span>
   `;
+}
+
+/*************************************************************************
+ * 9B. OY DAĞITIM GRUPLARI ARAYÜZÜ (EKLE / SİL / PARTİ ATA / ŞABLON)
+ *************************************************************************/
+function renderVoteGroupsUI() {
+  const container = document.getElementById('voteGroupsListContainer');
+  if (!container || !state.sim) return;
+
+  if (state.voteGroups.length === 0) {
+    container.innerHTML = `
+      <div class="p-2.5 rounded-lg bg-white/80 border border-dashed border-teal-300 text-[11px] text-slate-600 leading-snug">
+        Henüz oy grubu oluşturulmadı. Tüm partiler şu an tek başına hesaplanıyor. <strong>Blok Şablonu</strong> ile hızlıca deneyebilirsiniz.
+      </div>
+    `;
+    return;
+  }
+
+  const sim = state.sim;
+
+  container.innerHTML = state.voteGroups
+    .map((grp) => {
+      const basePct = grp.members.reduce((acc, m) => acc + (PARTY_MAP[m]?.base || 0), 0);
+      const simPct = grp.members.reduce((acc, m) => acc + (sim.weightedNational[m] || 0), 0);
+      const diffPct = simPct - basePct;
+      const diffSign = diffPct > 0.005 ? '+' : '';
+      const badgeCls =
+        grp.members.length >= 2
+          ? 'bg-teal-50 text-teal-900 border-teal-200'
+          : 'bg-slate-50 text-slate-500 border-slate-200';
+      const badgeText =
+        grp.members.length === 0
+          ? 'Üye seçin'
+          : `%${basePct.toFixed(1)} → %${simPct.toFixed(1)} (${diffSign}${diffPct.toFixed(1)})`;
+
+      const partyPills = PARTIES.map((p) => {
+        const inThis = grp.members.includes(p.id);
+        const inOther = !inThis && state.voteGroups.some((o) => o.id !== grp.id && o.members.includes(p.id));
+        return `
+          <button
+            type="button"
+            data-vg-toggle="${grp.id}"
+            data-party-id="${p.id}"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition ${
+              inThis
+                ? 'bg-teal-900 text-white border-teal-900 shadow-xs'
+                : inOther
+                  ? 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
+                  : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
+            }"
+            title="${inThis ? 'Gruptan çıkar' : inOther ? 'Başka gruptan buraya taşı' : 'Gruba ekle'}"
+          >
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${p.color}"></span>
+            <span>${p.short}</span>
+          </button>
+        `;
+      }).join('');
+
+      return `
+        <div class="p-2.5 rounded-lg bg-white border border-teal-200/90 space-y-2 shadow-xs">
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${grp.color}"></span>
+              <input
+                type="text"
+                value="${escapeHtml(grp.name)}"
+                data-vg-rename="${grp.id}"
+                maxlength="28"
+                class="w-full min-w-0 text-[11px] font-extrabold text-slate-900 bg-transparent border-b border-transparent focus:border-teal-500 focus:outline-none truncate"
+                aria-label="Oy grubu adı"
+              />
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border tabular-nums ${badgeCls}">${badgeText}</span>
+              <button
+                type="button"
+                data-vg-delete="${grp.id}"
+                class="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition"
+                title="Grubu sil"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1">${partyPills}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('[data-vg-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      togglePartyInVoteGroup(btn.getAttribute('data-vg-toggle'), btn.getAttribute('data-party-id'));
+    });
+  });
+
+  container.querySelectorAll('[data-vg-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const grpId = btn.getAttribute('data-vg-delete');
+      state.voteGroups = state.voteGroups.filter((g) => g.id !== grpId);
+      recomputeAndRender();
+    });
+  });
+
+  container.querySelectorAll('[data-vg-rename]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const grpId = inp.getAttribute('data-vg-rename');
+      const targetGrp = state.voteGroups.find((g) => g.id === grpId);
+      if (targetGrp) {
+        targetGrp.name = inp.value.trim() || targetGrp.name;
+        recomputeAndRender();
+      }
+    });
+  });
+}
+
+function addVoteGroup(customName = '') {
+  const idx = state.voteGroups.length;
+  const color = VOTE_GROUP_COLORS[(state.nextVoteGroupSeq - 1 + idx) % VOTE_GROUP_COLORS.length];
+  const name = customName.trim() || `Grup ${state.nextVoteGroupSeq}`;
+  state.voteGroups.push({
+    id: `vg_custom_${state.nextVoteGroupSeq}_${Date.now()}`,
+    name,
+    color,
+    members: [],
+  });
+  state.nextVoteGroupSeq += 1;
+  recomputeAndRender();
+}
+
+function togglePartyInVoteGroup(groupId, partyId) {
+  const targetGrp = state.voteGroups.find((g) => g.id === groupId);
+  if (!targetGrp) return;
+
+  const alreadyIn = targetGrp.members.includes(partyId);
+  for (const g of state.voteGroups) {
+    g.members = g.members.filter((m) => m !== partyId);
+  }
+  if (!alreadyIn) {
+    targetGrp.members.push(partyId);
+  }
+  recomputeAndRender();
+}
+
+function applyVoteGroupPresetBlocks() {
+  state.voteGroups = VOTE_GROUP_PRESET_BLOCKS.map((g) => ({
+    ...g,
+    members: [...g.members],
+  }));
+  recomputeAndRender();
+  showToast('Siyasi blok şablonu (Muhafazakar, Milliyetçi, Sol/Sosyal Demokrat) yüklendi.');
 }
 
 /*************************************************************************
@@ -767,6 +921,56 @@ function renderProvinceProof(res) {
     `);
   }
 
+  // Oy Dağıtım Grupları aktifse bu ildeki 2 aşamalı grup paylaşım kanıtını göster
+  if (res.voteGroupBreakdown && res.voteGroupBreakdown.length > 0) {
+    const vgRowsHtml = res.voteGroupBreakdown
+      .slice()
+      .sort((a, b) => b.simPct - a.simPct)
+      .map((vg) => {
+        const gSign = vg.diffPct > 0.005 ? '+' : '';
+        const gDiffCls =
+          vg.diffPct > 0.005 ? 'text-emerald-700' : vg.diffPct < -0.005 ? 'text-rose-700' : 'text-slate-500';
+        const innerChips = vg.members
+          .map((m) => {
+            const mp = PARTY_MAP[m];
+            const mb = vg.memberBase[m] || 0;
+            const ms = vg.memberSim[m] || 0;
+            return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-[10px] font-semibold text-slate-700">
+              <span class="w-1.5 h-1.5 rounded-full" style="background:${mp.color}"></span>
+              ${mp.short}: %${mb.toFixed(1)}→<strong>%${ms.toFixed(1)}</strong>
+            </span>`;
+          })
+          .join('');
+
+        return `
+          <li class="py-1.5 border-b border-teal-100 last:border-0 tabular-nums space-y-1">
+            <div class="flex items-center justify-between gap-2 font-bold text-slate-900">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${vg.color}"></span>
+                ${escapeHtml(vg.name)}
+              </span>
+              <span class="font-mono text-[10.5px]">
+                %${vg.basePct.toFixed(1)} → <strong>%${vg.simPct.toFixed(1)}</strong>
+                <span class="${gDiffCls}">(${gSign}${vg.diffPct.toFixed(1)})</span>
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1">${innerChips}</div>
+          </li>
+        `;
+      })
+      .join('');
+
+    htmlParts.push(`
+      <div class="p-3 rounded-xl bg-teal-50/60 border border-teal-200 shadow-xs">
+        <div class="font-bold text-teal-950 mb-1 flex items-center justify-between gap-1">
+          <span>Oy Grupları · 2 Aşamalı İl Dağıtımı</span>
+          <span class="text-[10px] font-semibold text-teal-800">Grup → Parti</span>
+        </div>
+        <ul class="space-y-0.5">${vgRowsHtml}</ul>
+      </div>
+    `);
+  }
+
   // Oransal Model & D'Hondt Özet Kanıtı
   const top1 = res.ranked[0];
   const top2 = res.ranked[1];
@@ -781,9 +985,13 @@ function renderProvinceProof(res) {
         <strong>${prov.name}</strong> ilinde <strong>${p1.short}</strong> (%${top1.val.toFixed(2)}), en yakın rakibi
         <strong>${p2.short}</strong> (%${top2.val.toFixed(2)}) önünde <strong>+${gap.toFixed(2)} puan</strong> farkla 1. sırada.
         ${
-          sim.ipfApplied
-            ? `IPF dengelemesi ${sim.ipfIterations} iterasyonda tamamlandı.`
-            : 'IPF kapalı olduğundan ham oransal dağılım kullanıldı.'
+          sim.hasMultiMemberVoteGroup
+            ? sim.ipfApplied
+              ? `2 aşamalı grup dağılımı ve IPF dengelemesi (${sim.ipfStage1Iterations}+${sim.ipfStage2Iterations} iterasyon) uygulandı.`
+              : '2 aşamalı grup dağılımı (IPF kapalı) uygulandı.'
+            : sim.ipfApplied
+              ? `IPF dengelemesi ${sim.ipfIterations} iterasyonda tamamlandı.`
+              : 'IPF kapalı olduğundan ham oransal dağılım kullanıldı.'
         }
       </p>
     </div>

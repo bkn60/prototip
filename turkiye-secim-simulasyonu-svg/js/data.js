@@ -29,6 +29,16 @@ const ALLIANCE_PRESET_2023 = [
   { id: 'all_emek', name: 'Emek ve Özgürlük', color: '#7E22CE', members: ['dem', 'tip'] },
 ];
 
+// Oy Dağıtım Grupları (Bloklar) renk paleti ve hazır şablon
+const VOTE_GROUP_COLORS = ['#0D9488', '#0284C7', '#7C3AED', '#059669', '#DB2777', '#EA580C', '#4F46E5', '#475569'];
+
+const VOTE_GROUP_PRESET_BLOCKS = [
+  { id: 'vg_muhafazakar', name: 'Muhafazakar Blok', color: '#0D9488', members: ['akp', 'yrp', 'bbp'] },
+  { id: 'vg_milliyetci', name: 'Milliyetçi Blok', color: '#0284C7', members: ['mhp', 'iyi', 'zp'] },
+  { id: 'vg_sol', name: 'Sol / Sosyal Demokrat', color: '#DB2777', members: ['chp', 'tip'] },
+];
+
+
 // Yoğun ve küçük komşu illerde daire kümelerinin üst üste binmesini azaltan hafif merkez kaydırmaları
 const DOT_CENTROID_OFFSETS = {
   34: [0, -8],   // İstanbul

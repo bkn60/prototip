@@ -11,6 +11,8 @@ const state = {
   alliances: [],          // [{ id, name, color, members: ['akp', 'mhp', ...] }]
   allianceMode: 'allianceSeats', // 'thresholdOnly' (2023) | 'allianceSeats' (2018 ortak havuz)
   nextAllianceSeq: 1,
+  voteGroups: [],         // [{ id, name, color, members: ['mhp', 'iyi', 'zp'] }]
+  nextVoteGroupSeq: 1,
   uncertaintyNational: 0, // Ulusal ±σ (puan)
   uncertaintyProvince: 0, // İl bazlı ±σ (puan)
   ipfEnabled: true,       // IPF (RAS) ulusal dengeleme

@@ -1238,8 +1238,71 @@ function computeBaselineSeats(thresholdEnabled, seatSystem = 'dhondt', alliances
 }
 
 /*************************************************************************
- * 6. ANA SİMÜLASYON MOTORU (ORANSAL + DİRİCHLET + IPF + İTTİFAK + VEKİL)
+ * 6. OY DAĞITIM GRUPLARI VE ANA SİMÜLASYON MOTORU
+ *    (2 AŞAMALI HİYERARŞİK ORANSAL + DİRİCHLET + IPF + İTTİFAK + VEKİL)
  *************************************************************************/
+function buildVoteGroups(voteGroupsInput, sampledNational) {
+  const memberToVoteGroup = {};
+  const customGroups = [];
+  const allGroups = [];
+
+  for (const grp of voteGroupsInput || []) {
+    const cleanMembers = [];
+    for (const pid of grp.members || []) {
+      if (PARTY_MAP[pid] && !memberToVoteGroup[pid]) {
+        cleanMembers.push(pid);
+        memberToVoteGroup[pid] = grp.id;
+      }
+    }
+    if (cleanMembers.length > 0) {
+      const base = cleanMembers.reduce((acc, pid) => acc + (PARTY_MAP[pid].base || 0), 0);
+      const target = cleanMembers.reduce((acc, pid) => acc + (sampledNational[pid] || 0), 0);
+      const gObj = {
+        id: grp.id,
+        name: grp.name,
+        color: grp.color,
+        members: cleanMembers,
+        isCustom: true,
+        isMulti: cleanMembers.length > 1,
+        base,
+        target,
+        diff: target - base,
+        ratio: base > 0.01 ? target / base : 1,
+      };
+      customGroups.push(gObj);
+      allGroups.push(gObj);
+    }
+  }
+
+  // Grupsuz partiler tek başına 1 üyeli grup olarak hareket eder
+  for (const p of PARTIES) {
+    if (!memberToVoteGroup[p.id]) {
+      const base = p.base || 0;
+      const target = sampledNational[p.id] || 0;
+      allGroups.push({
+        id: `sg_${p.id}`,
+        name: p.short,
+        color: p.color,
+        members: [p.id],
+        isCustom: false,
+        isMulti: false,
+        base,
+        target,
+        diff: target - base,
+        ratio: base > 0.01 ? target / base : 1,
+      });
+    }
+  }
+
+  const hasMultiMemberVoteGroup = allGroups.some((g) => g.isMulti);
+  return {
+    allGroups,
+    customGroups,
+    memberToVoteGroup,
+    hasMultiMemberVoteGroup,
+  };
+}
+
 function runSimulation() {
   const t0 = performance.now();
 
@@ -1269,43 +1332,188 @@ function runSimulation() {
     partyMeta[p.id] = { base: p.base, target: sampledNational[p.id], diff, ratio };
   }
 
-  // 3. 81 İle Oransal Swing + İsteğe Bağlı İl Bazlı Dirichlet Sapma
-  let rawProvinceMatrix = {};
-  for (const prov of PROVINCES) {
-    const proj = {};
-    let sumProj = 0;
-    for (const p of PARTIES) {
-      const baseV = prov.base[p.id] || 0;
-      const meta = partyMeta[p.id];
-      // Oransal ölçekleme + sıfıra yakın illerde büyüyen partiler için küçük taban geçişi
-      let val = baseV * meta.ratio;
-      if (meta.diff > 0 && baseV < 0.35) {
-        val += meta.diff * 0.12;
-      }
-      val = Math.max(0.01, val);
-      proj[p.id] = val;
-      sumProj += val;
-    }
-    for (const p of PARTIES) {
-      proj[p.id] = (proj[p.id] / sumProj) * 100;
-    }
-    // İl bazlı belirsizlik ekle
-    rawProvinceMatrix[prov.id] =
-      state.uncertaintyProvince > 0
-        ? sampleDirichletFromPct(proj, state.uncertaintyProvince, rng)
-        : proj;
-  }
+  // 3. Oy Dağıtım Gruplarını Oluştur (Grupsuz partiler tekil grup gibi işlenir)
+  const voteGroupCtx = buildVoteGroups(state.voteGroups, sampledNational);
 
-  // 4. IPF (RAS) Ulusal Tutarlılık Dengelemesi
+  let rawProvinceMatrix = {};
   let ipfApplied = false;
   let ipfIterations = 0;
   let ipfMaxErrPct = 0;
-  if (state.ipfEnabled) {
-    const ipfOut = applyIPF(rawProvinceMatrix, sampledNational, 45, 0.002);
-    rawProvinceMatrix = ipfOut.result;
-    ipfApplied = true;
-    ipfIterations = ipfOut.iterations;
-    ipfMaxErrPct = ipfOut.maxErrPct;
+  let ipfStage1Iterations = 0;
+  let ipfStage2Iterations = 0;
+  const groupBaseByProv = {};
+  let groupSimByProv = null;
+
+  if (!voteGroupCtx.hasMultiMemberVoteGroup) {
+    // Tek aşamalı klasik oransal swing + il bazlı Dirichlet + IPF
+    for (const prov of PROVINCES) {
+      const proj = {};
+      let sumProj = 0;
+      for (const p of PARTIES) {
+        const baseV = prov.base[p.id] || 0;
+        const meta = partyMeta[p.id];
+        if (meta.target <= 1e-6) {
+          proj[p.id] = 0;
+          continue;
+        }
+        let val = baseV * meta.ratio;
+        if (meta.diff > 0 && baseV < 0.35) {
+          val += meta.diff * 0.12;
+        }
+        val = Math.max(0.01, val);
+        proj[p.id] = val;
+        sumProj += val;
+      }
+      for (const p of PARTIES) {
+        proj[p.id] = sumProj > 0 ? (proj[p.id] / sumProj) * 100 : 0;
+      }
+      rawProvinceMatrix[prov.id] =
+        state.uncertaintyProvince > 0
+          ? sampleDirichletFromPct(proj, state.uncertaintyProvince, rng)
+          : proj;
+    }
+
+    if (state.ipfEnabled) {
+      const ipfOut = applyIPF(rawProvinceMatrix, sampledNational, 45, 0.002);
+      rawProvinceMatrix = ipfOut.result;
+      ipfApplied = true;
+      ipfIterations = ipfOut.iterations;
+      ipfStage1Iterations = ipfOut.iterations;
+      ipfMaxErrPct = ipfOut.maxErrPct;
+    }
+  } else {
+    // =====================================================================
+    // 2 AŞAMALI HİYERARŞİK OY DAĞITIMI (GRUPLAR ARASI -> GRUP İÇİ)
+    // =====================================================================
+    const allGroups = voteGroupCtx.allGroups;
+    const allGroupIds = allGroups.map((g) => g.id);
+    const groupTargetNational = Object.fromEntries(allGroups.map((g) => [g.id, g.target]));
+
+    // AŞAMA 1: Önce gruplar kendi aralarında hesaplanır ve her grubun ildeki oy oranı bulunur
+    let groupMatrix = {};
+    for (const prov of PROVINCES) {
+      const gBase = {};
+      const gProj = {};
+      let sumGProj = 0;
+
+      for (const g of allGroups) {
+        const b_ig = g.members.reduce((acc, pid) => acc + (prov.base[pid] || 0), 0);
+        gBase[g.id] = b_ig;
+        if (g.target <= 1e-6) {
+          gProj[g.id] = 0;
+          continue;
+        }
+        let val = b_ig * g.ratio;
+        if (g.diff > 0 && b_ig < 0.35) {
+          val += g.diff * 0.12;
+        }
+        val = Math.max(0.01, val);
+        gProj[g.id] = val;
+        sumGProj += val;
+      }
+
+      for (const g of allGroups) {
+        gProj[g.id] = sumGProj > 0 ? (gProj[g.id] / sumGProj) * 100 : 0;
+      }
+
+      groupBaseByProv[prov.id] = gBase;
+      groupMatrix[prov.id] =
+        state.uncertaintyProvince > 0
+          ? sampleDirichletFromKeys(gProj, allGroupIds, state.uncertaintyProvince, rng)
+          : gProj;
+    }
+
+    if (state.ipfEnabled) {
+      const gIpf = applyIPFMatrix(groupMatrix, allGroupIds, groupTargetNational, null, 45, 0.002);
+      groupMatrix = gIpf.result;
+      ipfApplied = true;
+      ipfStage1Iterations = gIpf.iterations;
+      ipfMaxErrPct = Math.max(ipfMaxErrPct, gIpf.maxErrPct);
+    }
+
+    groupSimByProv = groupMatrix;
+
+    // AŞAMA 2: Her grubun kendi üyeleri arasında hesap yapılır ve sonuç grup toplamına dengelenir
+    for (const prov of PROVINCES) {
+      rawProvinceMatrix[prov.id] = {};
+    }
+
+    for (const g of allGroups) {
+      if (g.members.length === 1) {
+        const pid = g.members[0];
+        for (const prov of PROVINCES) {
+          rawProvinceMatrix[prov.id][pid] = groupMatrix[prov.id][g.id] || 0;
+        }
+      } else {
+        let subMatrix = {};
+        const rowTotalsByProv = {};
+
+        for (const prov of PROVINCES) {
+          const G_ig = groupMatrix[prov.id][g.id] || 0;
+          const b_ig = groupBaseByProv[prov.id][g.id] || 0;
+          rowTotalsByProv[prov.id] = G_ig;
+
+          if (G_ig <= 1e-9 || g.target <= 1e-9) {
+            subMatrix[prov.id] = Object.fromEntries(g.members.map((pid) => [pid, 0]));
+            continue;
+          }
+
+          const inGroupRaw = {};
+          let sumInG = 0;
+          for (const pid of g.members) {
+            const pTarget = sampledNational[pid] || 0;
+            if (pTarget <= 1e-6) {
+              inGroupRaw[pid] = 0;
+              continue;
+            }
+            const beta_p = g.base > 1e-6 ? (PARTY_MAP[pid].base / g.base) : (1 / g.members.length);
+            const tau_p = pTarget / g.target;
+            const w_ip = b_ig > 1e-6 ? ((prov.base[pid] || 0) / b_ig) : beta_p;
+            const ratioInG = beta_p > 1e-6 ? (tau_p / beta_p) : 1;
+            let val = w_ip * ratioInG;
+            if (tau_p > beta_p && w_ip < 0.02) {
+              val += (tau_p - beta_p) * 0.12;
+            }
+            val = Math.max(1e-5, val);
+            inGroupRaw[pid] = val;
+            sumInG += val;
+          }
+
+          // Grup içi yüzde (0..100)
+          let inGroupPct = {};
+          for (const pid of g.members) {
+            inGroupPct[pid] = sumInG > 0 ? (inGroupRaw[pid] / sumInG) * 100 : 0;
+          }
+
+          // İl bazlı belirsizlik aktifse grup içi paylaşıma da hafif stokastik varyasyon ekle
+          if (state.uncertaintyProvince > 0) {
+            inGroupPct = sampleDirichletFromKeys(inGroupPct, g.members, state.uncertaintyProvince, rng);
+          }
+
+          // Grup toplamına (G_ig) tam ölçekle
+          subMatrix[prov.id] = {};
+          for (const pid of g.members) {
+            subMatrix[prov.id][pid] = G_ig * ((inGroupPct[pid] || 0) / 100);
+          }
+        }
+
+        // Grup içi IPF (RAS): Her ilde parti toplamı = G_ig (sabit), ulusal parti toplamı = sampledNational[pid]
+        if (state.ipfEnabled && g.target > 1e-9) {
+          const subIpf = applyIPFMatrix(subMatrix, g.members, sampledNational, rowTotalsByProv, 45, 0.002);
+          subMatrix = subIpf.result;
+          ipfStage2Iterations = Math.max(ipfStage2Iterations, subIpf.iterations);
+          ipfMaxErrPct = Math.max(ipfMaxErrPct, subIpf.maxErrPct);
+        }
+
+        for (const prov of PROVINCES) {
+          for (const pid of g.members) {
+            rawProvinceMatrix[prov.id][pid] = subMatrix[prov.id][pid] || 0;
+          }
+        }
+      }
+    }
+
+    ipfIterations = ipfStage1Iterations + ipfStage2Iterations;
   }
 
   // İl bazlı kazananlar, sıralama ve ağırlıklı ulusal toplamlar
@@ -1341,6 +1549,33 @@ function runSimulation() {
     baseWinnersCount[baseWinnerId] = (baseWinnersCount[baseWinnerId] || 0) + 1;
     if (flipped) flippedProvinces.push(prov.id);
 
+    // Çok partili oy gruplarının il bazlı dökümü (şeffaf kanıt için)
+    const voteGroupBreakdown = [];
+    if (voteGroupCtx.hasMultiMemberVoteGroup) {
+      for (const g of voteGroupCtx.customGroups) {
+        if (!g.isMulti) continue;
+        const basePct = groupBaseByProv[prov.id] ? (groupBaseByProv[prov.id][g.id] || 0) : 0;
+        const simPct = groupSimByProv ? (groupSimByProv[prov.id][g.id] || 0) : 0;
+        const memberBase = {};
+        const memberSim = {};
+        for (const pid of g.members) {
+          memberBase[pid] = prov.base[pid] || 0;
+          memberSim[pid] = simVotes[pid] || 0;
+        }
+        voteGroupBreakdown.push({
+          id: g.id,
+          name: g.name,
+          color: g.color,
+          members: g.members,
+          basePct,
+          simPct,
+          diffPct: simPct - basePct,
+          memberBase,
+          memberSim,
+        });
+      }
+    }
+
     provinceResults[prov.id] = {
       province: prov,
       simVotes,
@@ -1364,6 +1599,7 @@ function runSimulation() {
       mbAssignments: [],
       mbDeductionRecords: [],
       allianceBreakdown: [],
+      voteGroupBreakdown,
     };
   }
 
@@ -1373,7 +1609,7 @@ function runSimulation() {
     weightedNational[p.id] = totalWeightedSum > 0 ? (weightedVoteSums[p.id] / totalWeightedSum) * 100 : 0;
   }
 
-  // 5. İttifak Birimleri ve Baraj Hesabı
+  // 5. İttifak Birimleri ve Baraj Hesabı (Gruplardan bağımsızdır — sadece seçim sistemini belirler)
   const entityCtx = buildElectionEntities(
     weightedNational,
     state.thresholdEnabled,
@@ -1479,6 +1715,12 @@ function runSimulation() {
     };
   });
 
+  // Aktif oy dağıtım gruplarının ulusal özetleri
+  const voteGroupStats = voteGroupCtx.customGroups.map((g) => ({
+    ...g,
+    simTotalPct: g.members.reduce((acc, m) => acc + (weightedNational[m] || 0), 0),
+  }));
+
   const elapsedMs = performance.now() - t0;
 
   return {
@@ -1489,6 +1731,8 @@ function runSimulation() {
     sampledNational,
     ipfApplied,
     ipfIterations,
+    ipfStage1Iterations,
+    ipfStage2Iterations,
     ipfMaxErrPct,
     elapsedMs,
     provinceResults,
@@ -1501,6 +1745,9 @@ function runSimulation() {
     allianceStats,
     hasMultiMemberAlliance: entityCtx.hasMultiMemberAlliance,
     memberToAlliance: entityCtx.memberToAlliance,
+    voteGroupStats,
+    hasMultiMemberVoteGroup: voteGroupCtx.hasMultiMemberVoteGroup,
+    memberToVoteGroup: voteGroupCtx.memberToVoteGroup,
     seatsTotal,
     nationalTargetSeats,
     stage1RawSeatsByParty,

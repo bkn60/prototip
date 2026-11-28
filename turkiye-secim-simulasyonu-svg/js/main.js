@@ -50,6 +50,7 @@ function applyPreset(presetName) {
     state.uncertaintyProvince = 0;
     state.ipfEnabled = true;
     state.alliances = [];
+    state.voteGroups = [];
   } else if (presetName === 'base2023') {
     state.targetVotes = { ...PRESETS.base2023 };
   } else if (PRESETS[presetName]) {
@@ -141,10 +142,31 @@ function bindAllEvents() {
     recomputeAndRender();
   });
 
+  // Oy dağıtım grupları olayları
+  document.getElementById('voteGroupPresetBtn').addEventListener('click', applyVoteGroupPresetBlocks);
+  document.getElementById('voteGroupClearBtn').addEventListener('click', () => {
+    state.voteGroups = [];
+    recomputeAndRender();
+  });
+  document.getElementById('addVoteGroupBtn').addEventListener('click', () => {
+    const inp = document.getElementById('newVoteGroupNameInput');
+    addVoteGroup(inp.value);
+    inp.value = '';
+  });
+  document.getElementById('newVoteGroupNameInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const inp = e.target;
+      addVoteGroup(inp.value);
+      inp.value = '';
+    }
+  });
+
   // İttifak yönetimi olayları
   document.getElementById('alliancePreset2023Btn').addEventListener('click', applyAlliancePreset2023);
   document.getElementById('allianceClearBtn').addEventListener('click', () => {
     state.alliances = [];
+    state.voteGroups = [];
     recomputeAndRender();
   });
   document.getElementById('addAllianceBtn').addEventListener('click', () => {

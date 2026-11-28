@@ -44,47 +44,94 @@ function sampleGamma(shape, rng) {
   return shape;
 }
 
-// Dirichlet dağılımı: ortalama = pctObj (%), odaklanmış yoğunluk = kappa
-function sampleDirichletFromPct(pctObj, sigmaPoints, rng) {
-  if (!sigmaPoints || sigmaPoints <= 0) return { ...pctObj };
+// Genelleştirilmiş Dirichlet örneklemesi (hem partiler hem oy grupları hem grup içi oranlar için)
+function sampleDirichletFromKeys(pctObj, keys, sigmaPoints, rng) {
+  if (!sigmaPoints || sigmaPoints <= 0) {
+    const copy = {};
+    for (const k of keys) copy[k] = pctObj[k] || 0;
+    return copy;
+  }
+  const activeKeys = keys.filter((k) => (pctObj[k] || 0) > 1e-7);
+  if (activeKeys.length <= 1) {
+    const copy = {};
+    for (const k of keys) copy[k] = pctObj[k] || 0;
+    return copy;
+  }
   const s = sigmaPoints / 100;
-  // Referans büyük parti (p=0.25) standart sapmasını s değerine hizala
+  // Referans büyük bileşen (p=0.25) standart sapmasını s değerine hizala
   const kappa = Math.max(4, (0.25 * 0.75) / (s * s) - 1);
+  const totalIn = activeKeys.reduce((acc, k) => acc + (pctObj[k] || 0), 0);
   const draws = {};
   let sum = 0;
-  for (const p of PARTIES) {
-    const prob = Math.max(1e-5, (pctObj[p.id] || 0) / 100);
+  for (const k of activeKeys) {
+    const prob = Math.max(1e-5, (pctObj[k] || 0) / totalIn);
     const alpha = Math.max(0.05, prob * kappa);
     const g = sampleGamma(alpha, rng);
-    draws[p.id] = g;
+    draws[k] = g;
     sum += g;
   }
   const out = {};
-  for (const p of PARTIES) {
-    out[p.id] = sum > 0 ? (draws[p.id] / sum) * 100 : (pctObj[p.id] || 0);
+  for (const k of keys) {
+    if (draws[k] === undefined) {
+      out[k] = 0;
+    } else {
+      out[k] = sum > 0 ? (draws[k] / sum) * totalIn : (pctObj[k] || 0);
+    }
   }
   return out;
 }
 
+// Dirichlet dağılımı: ortalama = pctObj (%), odaklanmış yoğunluk = kappa (PARTIES için kısayol)
+function sampleDirichletFromPct(pctObj, sigmaPoints, rng) {
+  return sampleDirichletFromKeys(pctObj, PARTIES.map((p) => p.id), sigmaPoints, rng);
+}
+
 /**
- * IPF (Iterative Proportional Fitting / RAS):
- * 81 il × 10 parti matrisinde hem her ilin toplamını %100'de tutar,
- * hem de seçmen ağırlıklı ulusal ortalamayı `targetNationalPct` hedefine yakınsatır.
+ * Genelleştirilmiş IPF (Iterative Proportional Fitting / RAS):
+ * - rowTotalsByProv === null ise: 81 il × keys matrisinde her ilin toplamını %100'de tutar,
+ *   seçmen ağırlıklı ulusal ortalamayı `targetNationalPct` hedefine yakınsatır (1. Aşama / Gruplar Arası).
+ * - rowTotalsByProv verildiyse: 81 il × keys matrisinde her ildeki toplamı o ilin sabit grup
+ *   oranında (`rowTotalsByProv[prov.id]`) tutar, seçmen ağırlıklı ulusal toplamları ise grup içi
+ *   parti hedeflerine yakınsatır (2. Aşama / Grup İçi).
  */
-function applyIPF(provinceMatrix, targetNationalPct, maxIter = 45, tol = 1e-3) {
-  const partyIds = PARTIES.map((p) => p.id);
+function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv = null, maxIter = 45, tol = 1e-3) {
   const totalVoters = PROVINCES.reduce((acc, pr) => acc + pr.votes, 0);
-  const targetAbs = {};
-  for (const pid of partyIds) {
-    targetAbs[pid] = ((targetNationalPct[pid] || 0) / 100) * totalVoters;
+
+  // Satır hedefleri (mutlak seçmen oyu)
+  const rowTargetAbs = PROVINCES.map((pr) => {
+    const rowPct = rowTotalsByProv ? Math.max(0, Number(rowTotalsByProv[pr.id]) || 0) : 100;
+    return (rowPct / 100) * pr.votes;
+  });
+  const totalRowAbs = rowTargetAbs.reduce((acc, v) => acc + v, 0);
+
+  // Sütun hedefleri (mutlak seçmen oyu — satır toplamıyla tam uyumlu ölçeklenir)
+  const rawTargetPctSum = keys.reduce((acc, k) => acc + Math.max(0, Number(targetNationalPct[k]) || 0), 0);
+  if (totalRowAbs <= 1e-9 || rawTargetPctSum <= 1e-9) {
+    const empty = {};
+    for (const pr of PROVINCES) {
+      empty[pr.id] = {};
+      for (const k of keys) empty[pr.id][k] = 0;
+    }
+    return { result: empty, iterations: 0, maxErrPct: 0 };
   }
 
-  // Mutlak oy matrisi (il x parti)
-  const mat = PROVINCES.map((pr) => {
+  const targetAbs = {};
+  for (const k of keys) {
+    const share = Math.max(0, Number(targetNationalPct[k]) || 0) / rawTargetPctSum;
+    targetAbs[k] = totalRowAbs * share;
+  }
+
+  // Mutlak oy matrisi (il × anahtar)
+  const mat = PROVINCES.map((pr, i) => {
     const row = {};
-    const pcts = provinceMatrix[pr.id];
-    for (const pid of partyIds) {
-      row[pid] = Math.max(1e-6, ((pcts[pid] || 0) / 100) * pr.votes);
+    const pcts = provinceMatrix[pr.id] || {};
+    const rowGoal = rowTargetAbs[i];
+    for (const k of keys) {
+      if (targetAbs[k] <= 1e-9 || rowGoal <= 1e-9) {
+        row[k] = 0;
+      } else {
+        row[k] = Math.max(1e-7, ((pcts[k] || 0) / 100) * pr.votes);
+      }
     }
     return row;
   });
@@ -95,34 +142,39 @@ function applyIPF(provinceMatrix, targetNationalPct, maxIter = 45, tol = 1e-3) {
   for (let it = 1; it <= maxIter; it++) {
     iterations = it;
 
-    // 1) Sütun (Ulusal Parti Toplamı) Ölçekleme
-    const colSums = Object.fromEntries(partyIds.map((pid) => [pid, 0]));
+    // 1) Sütun (Ulusal Toplam) Ölçekleme
+    const colSums = Object.fromEntries(keys.map((k) => [k, 0]));
     for (let i = 0; i < PROVINCES.length; i++) {
-      for (const pid of partyIds) colSums[pid] += mat[i][pid];
+      for (const k of keys) colSums[k] += mat[i][k];
     }
-    for (const pid of partyIds) {
-      const factor = colSums[pid] > 1e-9 ? targetAbs[pid] / colSums[pid] : 0;
-      for (let i = 0; i < PROVINCES.length; i++) {
-        mat[i][pid] *= factor;
+    for (const k of keys) {
+      if (targetAbs[k] <= 1e-9) {
+        for (let i = 0; i < PROVINCES.length; i++) mat[i][k] = 0;
+      } else {
+        const factor = colSums[k] > 1e-9 ? targetAbs[k] / colSums[k] : 0;
+        for (let i = 0; i < PROVINCES.length; i++) mat[i][k] *= factor;
       }
     }
 
-    // 2) Satır (İl Seçmen Toplamı) Ölçekleme
+    // 2) Satır (İl veya İl-Grup Toplamı) Ölçekleme
     for (let i = 0; i < PROVINCES.length; i++) {
-      const pr = PROVINCES[i];
+      const goal = rowTargetAbs[i];
+      if (goal <= 1e-9) {
+        for (const k of keys) mat[i][k] = 0;
+        continue;
+      }
       let rowSum = 0;
-      for (const pid of partyIds) rowSum += mat[i][pid];
-      const factor = rowSum > 1e-9 ? pr.votes / rowSum : 0;
-      for (const pid of partyIds) mat[i][pid] *= factor;
+      for (const k of keys) rowSum += mat[i][k];
+      const factor = rowSum > 1e-9 ? goal / rowSum : 0;
+      for (const k of keys) mat[i][k] *= factor;
     }
 
-    // Yakınsama hatasını ölç (yüzde puan)
+    // Yakınsama hatasını ölç (ulusal yüzde puan)
     maxErrPct = 0;
-    for (const pid of partyIds) {
+    for (const k of keys) {
       let cSum = 0;
-      for (let i = 0; i < PROVINCES.length; i++) cSum += mat[i][pid];
-      const currPct = (cSum / totalVoters) * 100;
-      const err = Math.abs(currPct - (targetNationalPct[pid] || 0));
+      for (let i = 0; i < PROVINCES.length; i++) cSum += mat[i][k];
+      const err = Math.abs(((cSum - targetAbs[k]) / totalVoters) * 100);
       if (err > maxErrPct) maxErrPct = err;
     }
     if (maxErrPct <= tol) break;
@@ -133,9 +185,16 @@ function applyIPF(provinceMatrix, targetNationalPct, maxIter = 45, tol = 1e-3) {
   for (let i = 0; i < PROVINCES.length; i++) {
     const pr = PROVINCES[i];
     result[pr.id] = {};
-    for (const pid of partyIds) {
-      result[pr.id][pid] = (mat[i][pid] / pr.votes) * 100;
+    for (const k of keys) {
+      result[pr.id][k] = (mat[i][k] / pr.votes) * 100;
     }
   }
   return { result, iterations, maxErrPct };
+}
+
+/**
+ * Standart IPF (PARTIES için geriye dönük uyumlu kısayol)
+ */
+function applyIPF(provinceMatrix, targetNationalPct, maxIter = 45, tol = 1e-3) {
+  return applyIPFMatrix(provinceMatrix, PARTIES.map((p) => p.id), targetNationalPct, null, maxIter, tol);
 }
