@@ -1,0 +1,1522 @@
+'use strict';
+
+/*************************************************************************
+ * 5. İTTİFAK BİRİM OLUŞTURUCU, SPFA MIN-COST MAX-FLOW & MİLLİ BAKİYE MOTORU
+ *************************************************************************/
+function buildElectionEntities(nationalPctObj, thresholdEnabled, alliances, allianceMode) {
+  const memberToAlliance = {};
+  const validAlliances = [];
+
+  for (const all of alliances || []) {
+    const cleanMembers = [];
+    for (const pid of all.members || []) {
+      if (pid !== 'diger' && PARTY_MAP[pid] && !memberToAlliance[pid]) {
+        cleanMembers.push(pid);
+        memberToAlliance[pid] = all.id;
+      }
+    }
+    if (cleanMembers.length > 0) {
+      const totalPct = cleanMembers.reduce((acc, pid) => acc + (Number(nationalPctObj[pid]) || 0), 0);
+      validAlliances.push({
+        id: all.id,
+        name: all.name,
+        color: all.color,
+        members: cleanMembers,
+        totalPct,
+        passedThreshold: !thresholdEnabled || totalPct >= 7.0,
+      });
+    }
+  }
+
+  const allianceById = Object.fromEntries(validAlliances.map((a) => [a.id, a]));
+
+  // Barajı geçen partiler: tek başına >= %7 VEYA üyesi olduğu ittifak >= %7
+  let eligibleIds = PARTIES.filter((p) => {
+    if (p.id === 'diger') return false;
+    if (!thresholdEnabled) return true;
+    const ownPct = Number(nationalPctObj[p.id]) || 0;
+    if (ownPct >= 7.0) return true;
+    const allId = memberToAlliance[p.id];
+    if (allId && allianceById[allId]?.passedThreshold) return true;
+    return false;
+  }).map((p) => p.id);
+
+  // Ekstrem senaryoda hiçbir parti barajı geçemezse tüm partileri (Diğer hariç) açık tut
+  if (eligibleIds.length === 0) {
+    eligibleIds = PARTIES.filter((p) => p.id !== 'diger').map((p) => p.id);
+  }
+
+  const eligibleSet = new Set(eligibleIds);
+  const entities = [];
+  const seenAlliances = new Set();
+  let hasMultiMemberAlliance = false;
+
+  if (allianceMode === 'allianceSeats') {
+    for (const pid of eligibleIds) {
+      const allId = memberToAlliance[pid];
+      if (allId && allianceById[allId]) {
+        if (seenAlliances.has(allId)) continue;
+        seenAlliances.add(allId);
+        const all = allianceById[allId];
+        const eligMembers = all.members.filter((m) => eligibleSet.has(m));
+        if (eligMembers.length > 1) {
+          hasMultiMemberAlliance = true;
+          entities.push({
+            id: all.id,
+            type: 'alliance',
+            name: all.name,
+            short: all.name,
+            color: all.color,
+            members: eligMembers,
+          });
+        } else if (eligMembers.length === 1) {
+          const singlePid = eligMembers[0];
+          entities.push({
+            id: singlePid,
+            type: 'party',
+            name: PARTY_MAP[singlePid].name,
+            short: PARTY_MAP[singlePid].short,
+            color: PARTY_MAP[singlePid].color,
+            members: [singlePid],
+          });
+        }
+      } else {
+        entities.push({
+          id: pid,
+          type: 'party',
+          name: PARTY_MAP[pid].name,
+          short: PARTY_MAP[pid].short,
+          color: PARTY_MAP[pid].color,
+          members: [pid],
+        });
+      }
+    }
+  } else {
+    // Sadece baraj ittifakı (2023 yasası): Vekil dağıtımı tekil partiler arasında yapılır
+    for (const pid of eligibleIds) {
+      entities.push({
+        id: pid,
+        type: 'party',
+        name: PARTY_MAP[pid].name,
+        short: PARTY_MAP[pid].short,
+        color: PARTY_MAP[pid].color,
+        members: [pid],
+      });
+    }
+  }
+
+  return {
+    validAlliances,
+    allianceById,
+    memberToAlliance,
+    eligibleIds,
+    entities,
+    hasMultiMemberAlliance,
+  };
+}
+
+/**
+ * İttifak içi sıralı D'Hondt dağıtıcı:
+ * Belirli bir ilde ittifaka düşen toplam koltukları (direkt + bakiye) ortaklara
+ * kendi il oylarıyla D'Hondt sırasına göre paylaştırır; her koltuğun hangi partiye gittiğini döndürür.
+ */
+function distributeAllianceSeatsOrdered(votesObj, seatCount, memberIds) {
+  const seats = Object.fromEntries(memberIds.map((m) => [m, 0]));
+  const order = [];
+  for (let s = 0; s < seatCount; s++) {
+    let bestPid = null;
+    let bestQ = -1;
+    for (const pid of memberIds) {
+      const v = votesObj[pid] || 0;
+      const q = v / (seats[pid] + 1);
+      if (q > bestQ + 1e-9 || (Math.abs(q - bestQ) <= 1e-9 && bestPid && v > (votesObj[bestPid] || 0))) {
+        bestQ = q;
+        bestPid = pid;
+      }
+    }
+    if (bestPid) {
+      seats[bestPid]++;
+      order.push(bestPid);
+    }
+  }
+  return { seats, order };
+}
+
+/**
+ * SPFA (Shortest Path Faster Algorithm) tabanlı Minimum Maliyetli Maksimum Akış Çözücü:
+ * 4. Aşamada bakiye vekillerini toplam Kota Yakınlığını maksimize edecek şekilde illere atar.
+ */
+function solveMinCostMaxFlow(nodeCount, source, sink, edges) {
+  const adj = Array.from({ length: nodeCount }, () => []);
+
+  for (const e of edges) {
+    const fwd = {
+      to: e.to,
+      rev: adj[e.to].length,
+      cap: e.cap,
+      flow: 0,
+      cost: e.cost,
+      meta: e.meta || null,
+    };
+    const bwd = {
+      to: e.from,
+      rev: adj[e.from].length,
+      cap: 0,
+      flow: 0,
+      cost: -e.cost,
+      meta: null,
+    };
+    adj[e.from].push(fwd);
+    adj[e.to].push(bwd);
+  }
+
+  let totalFlow = 0;
+  let totalCost = 0;
+
+  const dist = new Float64Array(nodeCount);
+  const parentNode = new Int32Array(nodeCount);
+  const parentEdge = new Int32Array(nodeCount);
+  const inQueue = new Uint8Array(nodeCount);
+
+  while (true) {
+    dist.fill(Infinity);
+    parentNode.fill(-1);
+    parentEdge.fill(-1);
+    inQueue.fill(0);
+
+    dist[source] = 0;
+    const queue = [source];
+    inQueue[source] = 1;
+    let head = 0;
+
+    while (head < queue.length) {
+      const u = queue[head++];
+      inQueue[u] = 0;
+      const du = dist[u];
+      const list = adj[u];
+      for (let i = 0; i < list.length; i++) {
+        const edge = list[i];
+        if (edge.cap - edge.flow > 0) {
+          const nd = du + edge.cost;
+          if (nd < dist[edge.to]) {
+            dist[edge.to] = nd;
+            parentNode[edge.to] = u;
+            parentEdge[edge.to] = i;
+            if (!inQueue[edge.to]) {
+              queue.push(edge.to);
+              inQueue[edge.to] = 1;
+            }
+          }
+        }
+      }
+    }
+
+    if (parentNode[sink] === -1) break;
+
+    let push = Infinity;
+    for (let v = sink; v !== source; v = parentNode[v]) {
+      const u = parentNode[v];
+      const edge = adj[u][parentEdge[v]];
+      push = Math.min(push, edge.cap - edge.flow);
+    }
+
+    for (let v = sink; v !== source; v = parentNode[v]) {
+      const u = parentNode[v];
+      const edge = adj[u][parentEdge[v]];
+      edge.flow += push;
+      adj[v][edge.rev].flow -= push;
+    }
+
+    totalFlow += push;
+    totalCost += push * dist[sink];
+  }
+
+  return { maxFlow: totalFlow, minCost: totalCost, adj };
+}
+
+/**
+ * Ülke geneli D'Hondt hesaplayıcı (sandalye kazanım sırasını da kaydeder).
+ */
+function computeNationalDHondtWithLog(absVotesObj, seatCount, entityIds) {
+  const seats = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const awardLog = [];
+  for (let s = 0; s < seatCount; s++) {
+    let bestId = null;
+    let bestQuotient = -1;
+    for (const eid of entityIds) {
+      const v = absVotesObj[eid] || 0;
+      const q = v / (seats[eid] + 1);
+      if (q > bestQuotient + 1e-9 || (Math.abs(q - bestQuotient) <= 1e-9 && bestId && v > (absVotesObj[bestId] || 0))) {
+        bestQuotient = q;
+        bestId = eid;
+      }
+    }
+    if (bestId) {
+      seats[bestId]++;
+      awardLog.push({ order: s + 1, eid: bestId, seatNo: seats[bestId], quotient: bestQuotient });
+    }
+  }
+  return { seats, awardLog };
+}
+
+/**
+ * Ülke Geneli D'Hondt Bazlı 4 Aşamalı Milli Bakiye Motoru (Tekil Parti & İki Katmanlı İttifak Bazlı Uyumlu)
+ *
+ * İttifak Bazlı Mod Akışı:
+ * 1-3. Aşama (Makro): İttifaklar tek parti gibi varsayılır -> Ülke hedefleri (F_e), illerde direkt MV (D'_i,e)
+ *      ve makro eksiltmeler belirlenir.
+ * 4a. Aşama (Makro Boş Kontenjanlar): İttifakların bakiye hakları (B_e) SPFA ile illere atanarak her ilde
+ *      hangi ittifakın kaç boş bakiye kontenjanı olduğu (B_i,e) saptanır.
+ * 4b. Aşama (İttifak İçi Hesap):
+ *      - Her ittifakın ülke kontenjanı F_e, ulusal parti oylarıyla ortaklara iç D'Hondt ile paylaştırılır (f_p).
+ *      - Her ildeki ittifak direkt MV'si D'_i,e, il parti oylarıyla ortaklara iç D'Hondt ile paylaştırılır (d_i,p).
+ *      - Bir ortağın toplam direkt MV'si kendi ulusal kontenjanını aşarsa (d_p > f_p), korumalı 1. parti
+ *        garantisi saklı kalmak üzere en zayıf marjlı ilden eksiltilir ve o ilde ittifak boş kontenjanı +1 açılır.
+ * 4c. Aşama (Parti Bazlı Final SPFA - İttifak Kontenjanı Öncelikli):
+ *      - Her partinin kalan bakiye vekilleri (b_p = f'_p - d'_p) illere dağıtılırken, kendi ittifakı için
+ *        boş kontenjan bulunan illere (slotNode[il, ittifak]) kesin öncelik verilir ve bireysel Kota Yakınlığı
+ *        (R_i,p / Q_i) maksimize edilir.
+ */
+function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities) {
+  const entityList = entities && entities.length > 0
+    ? entities
+    : eligibleIds.map((pid) => ({
+        id: pid,
+        type: 'party',
+        name: PARTY_MAP[pid].name,
+        short: PARTY_MAP[pid].short,
+        color: PARTY_MAP[pid].color,
+        members: [pid],
+      }));
+  const entityIds = entityList.map((e) => e.id);
+  const entityMap = Object.fromEntries(entityList.map((e) => [e.id, e]));
+  const isAlliancePoolActive = entityList.some((e) => e.type === 'alliance' && e.members.length > 1);
+
+  const entityStage1Raw = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const entityStage1 = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const entityDeducted = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const entityMB = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const entityOverhang = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const entityOverhangCut = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const totalNationalEntityVotes = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  const totalNationalPartyVotes = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  const byProvinceEntity = {};
+
+  let totalSeatsAllProvinces = 0;
+
+  // =====================================================================
+  // 1-2. AŞAMA (MAKRO): İttifakları tek parti gibi varsayarak il kotası ve direkt MV
+  // =====================================================================
+  for (const prov of provincesList) {
+    totalSeatsAllProvinces += prov.mv;
+    const pctObj = votesPctGetter(prov);
+    const partyAbsVotes = {};
+    const entityAbsVotes = {};
+    let eligibleVotesSum = 0;
+
+    for (const pid of eligibleIds) {
+      const v = ((pctObj[pid] || 0) / 100) * prov.votes;
+      partyAbsVotes[pid] = v;
+      totalNationalPartyVotes[pid] += v;
+      eligibleVotesSum += v;
+    }
+
+    for (const ent of entityList) {
+      const vSum = ent.members.reduce((acc, m) => acc + (partyAbsVotes[m] || 0), 0);
+      entityAbsVotes[ent.id] = vSum;
+      totalNationalEntityVotes[ent.id] += vSum;
+    }
+
+    let topEntityId = entityIds[0] || null;
+    let topEntityVotes = -1;
+    for (const eid of entityIds) {
+      if (entityAbsVotes[eid] > topEntityVotes) {
+        topEntityVotes = entityAbsVotes[eid];
+        topEntityId = eid;
+      }
+    }
+
+    const quota = prov.mv > 0 ? eligibleVotesSum / prov.mv : 0;
+    const s1Raw = Object.fromEntries(entityIds.map((id) => [id, 0]));
+    const s1 = Object.fromEntries(entityIds.map((id) => [id, 0]));
+    const ded = Object.fromEntries(entityIds.map((id) => [id, 0]));
+    const macroS3 = Object.fromEntries(entityIds.map((id) => [id, 0]));
+    let assigned = 0;
+
+    if (quota > 1e-9) {
+      for (const eid of entityIds) {
+        const fullSeats = Math.floor(entityAbsVotes[eid] / quota + 1e-9);
+        const usedSeats = Math.min(fullSeats, prov.mv - assigned);
+        s1Raw[eid] = usedSeats;
+        s1[eid] = usedSeats;
+        assigned += usedSeats;
+      }
+    }
+
+    let gotFirstPlaceGuarantee = false;
+    if (topEntityId && prov.mv > 0) {
+      if (s1[topEntityId] === 0 && assigned < prov.mv) {
+        s1Raw[topEntityId] = 1;
+        s1[topEntityId] = 1;
+        assigned += 1;
+        gotFirstPlaceGuarantee = true;
+      }
+    }
+
+    for (const eid of entityIds) {
+      entityStage1Raw[eid] += s1Raw[eid];
+      entityStage1[eid] += s1[eid];
+    }
+
+    byProvinceEntity[prov.id] = {
+      pctObj,
+      partyAbsVotes,
+      entityAbsVotes,
+      s1Raw,
+      s1,
+      ded,
+      macroS3,
+      lockedEntityId: topEntityId,
+      gotFirstPlaceGuarantee,
+      assignedCount: assigned,
+      openSeats: Math.max(0, prov.mv - assigned),
+      quota,
+      remainderVotes: {},
+      quotaProximity: {},
+      deductionRecords: [],
+      mbEntityRecords: [],
+    };
+  }
+
+  // 1. AŞAMA SONUÇ (MAKRO): 600 MV ülke geneli D'Hondt ile birim hedefleri (T_e)
+  const { seats: entityNationalTarget, awardLog } = computeNationalDHondtWithLog(
+    totalNationalEntityVotes,
+    totalSeatsAllProvinces,
+    entityIds
+  );
+
+  // =====================================================================
+  // 3. AŞAMA (MAKRO): Ülke hedefini aşan birimlerden korumalı birincilik hariç eksiltme
+  // =====================================================================
+  const rawDeductions = [];
+  let deductedTotalSeats = 0;
+
+  for (const eid of entityIds) {
+    let excess = entityStage1[eid] - (entityNationalTarget[eid] || 0);
+    while (excess > 0) {
+      let bestProv = null;
+      let bestMargin = Infinity;
+      let bestAbsVote = Infinity;
+
+      for (const prov of provincesList) {
+        const pInfo = byProvinceEntity[prov.id];
+        const lockedFloor = pInfo.lockedEntityId === eid ? 1 : 0;
+        const currentDirect = pInfo.s1[eid] || 0;
+        if (currentDirect <= lockedFloor) continue;
+
+        const quotaUnits = pInfo.quota > 1e-9 ? (pInfo.entityAbsVotes[eid] || 0) / pInfo.quota : 0;
+        const lastSeatMargin = quotaUnits - currentDirect;
+        const absV = pInfo.entityAbsVotes[eid] || 0;
+
+        if (
+          lastSeatMargin < bestMargin - 1e-9 ||
+          (Math.abs(lastSeatMargin - bestMargin) <= 1e-9 && absV < bestAbsVote)
+        ) {
+          bestMargin = lastSeatMargin;
+          bestAbsVote = absV;
+          bestProv = prov;
+        }
+      }
+
+      if (!bestProv) break;
+
+      const pInfo = byProvinceEntity[bestProv.id];
+      const prevDirect = pInfo.s1[eid];
+      const quotaUnits = pInfo.quota > 1e-9 ? (pInfo.entityAbsVotes[eid] || 0) / pInfo.quota : 0;
+
+      pInfo.s1[eid] -= 1;
+      pInfo.ded[eid] += 1;
+      pInfo.assignedCount -= 1;
+      pInfo.openSeats += 1;
+      entityStage1[eid] -= 1;
+      entityDeducted[eid] += 1;
+      deductedTotalSeats += 1;
+      excess -= 1;
+
+      const ent = entityMap[eid];
+      const rec = {
+        entityId: eid,
+        partyId: ent.type === 'party' ? eid : ent.members[0],
+        allianceId: ent.type === 'alliance' ? ent.id : null,
+        allianceName: ent.type === 'alliance' ? ent.name : null,
+        displayName: ent.short,
+        displayColor: ent.color,
+        provId: bestProv.id,
+        plate: bestProv.plate,
+        provName: bestProv.name,
+        prevDirect,
+        newDirect: pInfo.s1[eid],
+        quotaUnits,
+        lastSeatMargin: bestMargin,
+        absVote: pInfo.entityAbsVotes[eid] || 0,
+        quota: pInfo.quota || 0,
+        scope: 'macro',
+      };
+      pInfo.deductionRecords.push(rec);
+      rawDeductions.push(rec);
+    }
+  }
+
+  // Makro Korumalı Birincilik İstisnası (Overhang) dengelemesi
+  const entityFinalTarget = Object.fromEntries(entityIds.map((id) => [id, 0]));
+  let totalOverhang = 0;
+
+  for (const eid of entityIds) {
+    const directAfter = entityStage1[eid];
+    const natTarget = entityNationalTarget[eid] || 0;
+    if (directAfter > natTarget) {
+      entityOverhang[eid] = directAfter - natTarget;
+      totalOverhang += entityOverhang[eid];
+      entityFinalTarget[eid] = directAfter;
+    } else {
+      entityFinalTarget[eid] = natTarget;
+    }
+  }
+
+  let remainingOverhangToBalance = totalOverhang;
+  if (remainingOverhangToBalance > 0) {
+    for (let idx = awardLog.length - 1; idx >= 0 && remainingOverhangToBalance > 0; idx--) {
+      const eid = awardLog[idx].eid;
+      if (entityFinalTarget[eid] > entityStage1[eid]) {
+        entityFinalTarget[eid] -= 1;
+        entityOverhangCut[eid] += 1;
+        remainingOverhangToBalance -= 1;
+      }
+    }
+  }
+
+  let macroRemainderPool = 0;
+  for (const eid of entityIds) {
+    const directAfter = entityStage1[eid];
+    const bakiyeNeed = Math.max(0, entityFinalTarget[eid] - directAfter);
+    entityMB[eid] = bakiyeNeed;
+    macroRemainderPool += bakiyeNeed;
+  }
+
+  for (const prov of provincesList) {
+    const pInfo = byProvinceEntity[prov.id];
+    for (const eid of entityIds) {
+      if (pInfo.quota > 1e-9) {
+        const remVote = Math.max(0, (pInfo.entityAbsVotes[eid] || 0) - pInfo.s1[eid] * pInfo.quota);
+        pInfo.remainderVotes[eid] = remVote;
+        pInfo.quotaProximity[eid] = Math.min(0.999999, remVote / pInfo.quota);
+      } else {
+        pInfo.remainderVotes[eid] = 0;
+        pInfo.quotaProximity[eid] = 0;
+      }
+    }
+  }
+
+  // =====================================================================
+  // 4A. AŞAMA (MAKRO SPFA): Birimlerin (ittifak + tekil parti) boş bakiye
+  //     kontenjanı kazandığı illeri belirle (macroS3[eid])
+  // =====================================================================
+  const activeMacroEntities = entityIds.filter((eid) => (entityMB[eid] || 0) > 0);
+  const macroOpenProvinces = provincesList.filter((prov) => byProvinceEntity[prov.id].openSeats > 0);
+
+  if (activeMacroEntities.length > 0 && macroOpenProvinces.length > 0 && macroRemainderPool > 0) {
+    const P = activeMacroEntities.length;
+    const M = macroOpenProvinces.length;
+    const source = 0;
+    const entOffset = 1;
+    const provOffset = 1 + P;
+    const sink = 1 + P + M;
+    const nodeCount = sink + 1;
+
+    const edges = [];
+    for (let pIdx = 0; pIdx < P; pIdx++) {
+      const eid = activeMacroEntities[pIdx];
+      edges.push({ from: source, to: entOffset + pIdx, cap: entityMB[eid], cost: 0 });
+    }
+
+    for (let pIdx = 0; pIdx < P; pIdx++) {
+      const eid = activeMacroEntities[pIdx];
+      for (let mIdx = 0; mIdx < M; mIdx++) {
+        const prov = macroOpenProvinces[mIdx];
+        const pInfo = byProvinceEntity[prov.id];
+        const prox = pInfo.quotaProximity[eid] || 0;
+        const primaryCost = -Math.round(prox * 1000000);
+
+        edges.push({
+          from: entOffset + pIdx,
+          to: provOffset + mIdx,
+          cap: 1,
+          cost: primaryCost,
+          meta: { type: 'assign', eid, provId: prov.id, isOverflow: false },
+        });
+
+        if (pInfo.openSeats > 1) {
+          edges.push({
+            from: entOffset + pIdx,
+            to: provOffset + mIdx,
+            cap: pInfo.openSeats - 1,
+            cost: 100000000 + primaryCost,
+            meta: { type: 'assign', eid, provId: prov.id, isOverflow: true },
+          });
+        }
+      }
+    }
+
+    for (let mIdx = 0; mIdx < M; mIdx++) {
+      const prov = macroOpenProvinces[mIdx];
+      edges.push({ from: provOffset + mIdx, to: sink, cap: byProvinceEntity[prov.id].openSeats, cost: 0 });
+    }
+
+    const { adj } = solveMinCostMaxFlow(nodeCount, source, sink, edges);
+
+    for (let pIdx = 0; pIdx < P; pIdx++) {
+      const u = entOffset + pIdx;
+      for (const edge of adj[u]) {
+        if (edge.flow > 0 && edge.meta && edge.meta.type === 'assign') {
+          const { eid, provId, isOverflow } = edge.meta;
+          const pInfo = byProvinceEntity[provId];
+          pInfo.macroS3[eid] += edge.flow;
+          for (let k = 0; k < edge.flow; k++) {
+            pInfo.mbEntityRecords.push({
+              eid,
+              remVote: pInfo.remainderVotes[eid] || 0,
+              quota: pInfo.quota || 0,
+              proximity: pInfo.quotaProximity[eid] || 0,
+              isOverflow,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // =====================================================================
+  // 4B. AŞAMA (İTTİFAK İÇİ HESAP): Her partinin ülke kontenjanı (f_p) ve
+  //     illerdeki direkt MV'leri (d_i,p) + ittifak içi fazla direkt eksiltme
+  // =====================================================================
+  const partyToEntity = {};
+  for (const ent of entityList) {
+    for (const m of ent.members) partyToEntity[m] = ent;
+  }
+
+  const nationalTargetSeats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const partyFinalTarget = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  const partyDirectRawTotal = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  const partyDirectTotal = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  const partyInnerDedTotal = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  const overhangByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const overhangCutByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const innerAwardLogs = {};
+
+  // 1) Parti bazlı ülke geneli kontenjanlar (ittifak içi ulusal D'Hondt)
+  for (const ent of entityList) {
+    if (ent.type === 'party') {
+      const pid = ent.id;
+      nationalTargetSeats[pid] = entityFinalTarget[pid] || 0;
+      partyFinalTarget[pid] = entityFinalTarget[pid] || 0;
+      overhangByParty[pid] = entityOverhang[pid] || 0;
+      overhangCutByParty[pid] = entityOverhangCut[pid] || 0;
+    } else {
+      const natMemberVotes = {};
+      for (const m of ent.members) natMemberVotes[m] = totalNationalPartyVotes[m] || 0;
+      const { seats: innerTargets, awardLog: innerLog } = computeNationalDHondtWithLog(
+        natMemberVotes,
+        entityFinalTarget[ent.id] || 0,
+        ent.members
+      );
+      innerAwardLogs[ent.id] = innerLog;
+      for (const m of ent.members) {
+        nationalTargetSeats[m] = innerTargets[m] || 0;
+        partyFinalTarget[m] = innerTargets[m] || 0;
+      }
+    }
+  }
+
+  // 2) Her ilde parti bazlı direkt MV'ler (ittifak içi il D'Hondt) ve boş ittifak kontenjanları
+  const byProvinceParty = {};
+  for (const prov of provincesList) {
+    const pInfo = byProvinceEntity[prov.id];
+    const dRaw = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+    const dCur = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+    const dDed = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+    const s3Final = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+    // Her ilde her birim için boş bakiye kontenjanı (başlangıçta makro 4a SPFA ataması kadar)
+    const entityOpenSlots = Object.fromEntries(entityIds.map((eid) => [eid, pInfo.macroS3[eid] || 0]));
+    let lockedPartyId = null;
+
+    for (const ent of entityList) {
+      const eid = ent.id;
+      const eS1Raw = pInfo.s1Raw[eid] || 0;
+      const eS1 = pInfo.s1[eid] || 0;
+
+      if (ent.type === 'party') {
+        const pid = ent.id;
+        dRaw[pid] = eS1Raw;
+        dCur[pid] = eS1;
+        dDed[pid] = pInfo.ded[eid] || 0;
+        if (pInfo.lockedEntityId === eid) lockedPartyId = pid;
+      } else {
+        const distRaw = distributeAllianceSeatsOrdered(pInfo.partyAbsVotes, eS1Raw, ent.members);
+        const distCur = distributeAllianceSeatsOrdered(pInfo.partyAbsVotes, eS1, ent.members);
+        for (const m of ent.members) {
+          dRaw[m] = distRaw.seats[m] || 0;
+          dCur[m] = distCur.seats[m] || 0;
+          // Makro 3. aşama eksiltmesinin bu ortağa yansıması
+          dDed[m] = Math.max(0, dRaw[m] - dCur[m]);
+        }
+        if (pInfo.lockedEntityId === eid) {
+          // İttifak bu ilin birincisiyse, ittifak içinde o ilde en yüksek oy alan ortak korumalı 1. partidir
+          lockedPartyId = distCur.order[0] || ent.members.slice().sort((a, b) => (pInfo.partyAbsVotes[b] || 0) - (pInfo.partyAbsVotes[a] || 0))[0];
+        }
+      }
+    }
+
+    for (const pid of eligibleIds) {
+      partyDirectRawTotal[pid] += dRaw[pid];
+      partyDirectTotal[pid] += dCur[pid];
+    }
+
+    byProvinceParty[prov.id] = {
+      dRaw,
+      dCur,
+      dDed,
+      s3Final,
+      entityOpenSlots,
+      finalOpenSeats: pInfo.openSeats,
+      lockedPartyId,
+      remainderVotes: {},
+      quotaProximity: {},
+      mbAssignments: [],
+      innerDeductionRecords: [],
+    };
+  }
+
+  // 3) İttifak İçi 3. Aşama: İllerdeki direkt MV toplamı ulusal iç kontenjanını aşan ortaklardan eksiltme
+  //    Eksiltilen her direkt vekil, o ilde kendi ittifakının boş kontenjan havuzuna (+1) eklenir!
+  if (isAlliancePoolActive) {
+    for (const ent of entityList) {
+      if (ent.type !== 'alliance' || ent.members.length <= 1) continue;
+
+      for (const pid of ent.members) {
+        let excess = partyDirectTotal[pid] - (partyFinalTarget[pid] || 0);
+        while (excess > 0) {
+          let bestProv = null;
+          let bestMargin = Infinity;
+          let bestAbsVote = Infinity;
+
+          for (const prov of provincesList) {
+            const pInfo = byProvinceEntity[prov.id];
+            const pp = byProvinceParty[prov.id];
+            const lockedFloor = pp.lockedPartyId === pid ? 1 : 0;
+            const currentDirect = pp.dCur[pid] || 0;
+            if (currentDirect <= lockedFloor) continue;
+
+            // Son kazanılan direkt vekilin D'Hondt gücünün il kotasına oranı (ne kadar küçükse o kadar zayıf)
+            const absV = pInfo.partyAbsVotes[pid] || 0;
+            const lastQuotientRatio = pInfo.quota > 1e-9 ? (absV / currentDirect) / pInfo.quota : 0;
+
+            if (
+              lastQuotientRatio < bestMargin - 1e-9 ||
+              (Math.abs(lastQuotientRatio - bestMargin) <= 1e-9 && absV < bestAbsVote)
+            ) {
+              bestMargin = lastQuotientRatio;
+              bestAbsVote = absV;
+              bestProv = prov;
+            }
+          }
+
+          if (!bestProv) break;
+
+          const pInfo = byProvinceEntity[bestProv.id];
+          const pp = byProvinceParty[bestProv.id];
+          const prevDirect = pp.dCur[pid];
+
+          pp.dCur[pid] -= 1;
+          pp.dDed[pid] += 1;
+          // Boşalan koltuk o ilde kendi ittifakının boş kontenjan havuzuna eklenir
+          pp.entityOpenSlots[ent.id] = (pp.entityOpenSlots[ent.id] || 0) + 1;
+          pp.finalOpenSeats += 1;
+          partyDirectTotal[pid] -= 1;
+          partyInnerDedTotal[pid] += 1;
+          deductedTotalSeats += 1;
+          excess -= 1;
+
+          const partyObj = PARTY_MAP[pid];
+          const rec = {
+            entityId: ent.id,
+            partyId: pid,
+            allianceId: ent.id,
+            allianceName: ent.name,
+            displayName: `${partyObj.short} (${ent.name} iç)`,
+            displayColor: partyObj.color,
+            provId: bestProv.id,
+            plate: bestProv.plate,
+            provName: bestProv.name,
+            prevDirect,
+            newDirect: pp.dCur[pid],
+            quotaUnits: pInfo.quota > 1e-9 ? (pInfo.partyAbsVotes[pid] || 0) / pInfo.quota : 0,
+            lastSeatMargin: bestMargin,
+            absVote: pInfo.partyAbsVotes[pid] || 0,
+            quota: pInfo.quota || 0,
+            scope: 'innerAlliance',
+          };
+          pp.innerDeductionRecords.push(rec);
+          pInfo.deductionRecords.push(rec);
+          rawDeductions.push(rec);
+        }
+      }
+
+      // İttifak içi korumalı birincilik istisnası (overhang) oluştuysa ittifak içinde dengele
+      let innerOverhang = 0;
+      for (const pid of ent.members) {
+        if (partyDirectTotal[pid] > partyFinalTarget[pid]) {
+          const oh = partyDirectTotal[pid] - partyFinalTarget[pid];
+          overhangByParty[pid] += oh;
+          innerOverhang += oh;
+          totalOverhang += oh;
+          partyFinalTarget[pid] = partyDirectTotal[pid];
+        }
+      }
+      if (innerOverhang > 0) {
+        const innerLog = innerAwardLogs[ent.id] || [];
+        for (let idx = innerLog.length - 1; idx >= 0 && innerOverhang > 0; idx--) {
+          const cutPid = innerLog[idx].eid;
+          if (partyFinalTarget[cutPid] > partyDirectTotal[cutPid]) {
+            partyFinalTarget[cutPid] -= 1;
+            overhangCutByParty[cutPid] += 1;
+            innerOverhang -= 1;
+          }
+        }
+      }
+      // Güncel nihai parti hedeflerini raporlamaya yansıt
+      for (const pid of ent.members) {
+        nationalTargetSeats[pid] = partyFinalTarget[pid];
+      }
+    }
+  }
+
+  // Her partinin nihai bakiye ihtiyacı (b_p = f'_p - d'_p) ve her ildeki bireysel Kota Yakınlığı
+  const partyMBNeed = Object.fromEntries(eligibleIds.map((pid) => [pid, 0]));
+  let stage1TotalSeats = 0;
+  let nationalRemainderPool = 0;
+
+  for (const pid of eligibleIds) {
+    stage1TotalSeats += partyDirectTotal[pid];
+    const need = Math.max(0, partyFinalTarget[pid] - partyDirectTotal[pid]);
+    partyMBNeed[pid] = need;
+    nationalRemainderPool += need;
+  }
+
+  for (const prov of provincesList) {
+    const pInfo = byProvinceEntity[prov.id];
+    const pp = byProvinceParty[prov.id];
+    for (const pid of eligibleIds) {
+      if (pInfo.quota > 1e-9) {
+        const absV = pInfo.partyAbsVotes[pid] || 0;
+        const remVote = Math.max(0, absV - pp.dCur[pid] * pInfo.quota);
+        pp.remainderVotes[pid] = remVote;
+        pp.quotaProximity[pid] = Math.min(0.999999, remVote / pInfo.quota);
+      } else {
+        pp.remainderVotes[pid] = 0;
+        pp.quotaProximity[pid] = 0;
+      }
+    }
+  }
+
+  // =====================================================================
+  // 4C. AŞAMA (FİNAL PARTİ BAZLI SPFA):
+  //     - Çok partili ittifak yoksa makro SPFA sonuçlarını doğrudan kullan.
+  //     - Çok partili ittifak aktifse her partinin bakiye vekillerini dağıtırken
+  //       KENDİ İTTİFAKININ BOŞ KONTENJANI OLAN İLLERE kesin öncelik ver!
+  // =====================================================================
+  const allAssignments = [];
+
+  if (!isAlliancePoolActive) {
+    // İttifak havuzu kapalı: makro SPFA zaten tekil partiler üzerinde optimal sonucu buldu
+    for (const prov of provincesList) {
+      const pInfo = byProvinceEntity[prov.id];
+      const pp = byProvinceParty[prov.id];
+      for (const rec of pInfo.mbEntityRecords) {
+        const pid = rec.eid;
+        pp.s3Final[pid] += 1;
+        const outRec = {
+          partyId: pid,
+          allianceId: null,
+          allianceName: null,
+          usedAllianceSlot: false,
+          provId: prov.id,
+          plate: prov.plate,
+          provName: prov.name,
+          remVote: rec.remVote,
+          quota: rec.quota,
+          proximity: rec.proximity,
+          isOverflow: rec.isOverflow,
+        };
+        pp.mbAssignments.push(outRec);
+        allAssignments.push(outRec);
+      }
+    }
+  } else {
+    const activeMBParties = eligibleIds.filter((pid) => (partyMBNeed[pid] || 0) > 0);
+    const finalOpenProvinces = provincesList.filter((prov) => byProvinceParty[prov.id].finalOpenSeats > 0);
+
+    if (activeMBParties.length > 0 && finalOpenProvinces.length > 0 && nationalRemainderPool > 0) {
+      // Maliyet hiyerarşisi (IEEE-754 tam sayı hassasiyeti içinde güvenli):
+      // 1) Kendi ittifakının boş kontenjanı (1. bakiye):   -1_000_000_000 - proxScore
+      // 2) Kendi ittifakının boş kontenjanı (2.+ bakiye):    -950_000_000 - proxScore
+      // 3) Diğer boş kontenjanlar (yedek, 1. bakiye):                   0 - proxScore
+      // 4) Diğer boş kontenjanlar (yedek, 2.+ bakiye):        +50_000_000 - proxScore
+      const ALLIANCE_PRIORITY = 1000000000;
+      const OVERFLOW_PENALTY = 50000000;
+
+      const P = activeMBParties.length;
+      const M = finalOpenProvinces.length;
+      const source = 0;
+      const partyOffset = 1;
+      const provOffset = 1 + P;
+      let nextNodeId = provOffset + M;
+
+      // Her açık ilde boş kontenjanı bulunan birimler için özel ara düğüm (slotNode) oluştur
+      const slotNodes = {}; // `${provId}::${eid}` -> { nodeId, cap, provId, eid }
+      for (let mIdx = 0; mIdx < M; mIdx++) {
+        const prov = finalOpenProvinces[mIdx];
+        const pp = byProvinceParty[prov.id];
+        for (const eid of entityIds) {
+          const slotCap = pp.entityOpenSlots[eid] || 0;
+          if (slotCap > 0) {
+            slotNodes[`${prov.id}::${eid}`] = {
+              nodeId: nextNodeId++,
+              cap: slotCap,
+              provId: prov.id,
+              provNodeId: provOffset + mIdx,
+              eid,
+            };
+          }
+        }
+      }
+
+      const sink = nextNodeId++;
+      const nodeCount = sink + 1;
+      const edges = [];
+
+      // Source -> Parti düğümleri
+      for (let pIdx = 0; pIdx < P; pIdx++) {
+        const pid = activeMBParties[pIdx];
+        edges.push({ from: source, to: partyOffset + pIdx, cap: partyMBNeed[pid], cost: 0 });
+      }
+
+      // Slot düğümleri -> İl düğümleri (her birimin o ildeki boş kontenjan kapasitesi kadar)
+      for (const key of Object.keys(slotNodes)) {
+        const sn = slotNodes[key];
+        edges.push({ from: sn.nodeId, to: sn.provNodeId, cap: sn.cap, cost: 0 });
+      }
+
+      // İl düğümleri -> Sink
+      for (let mIdx = 0; mIdx < M; mIdx++) {
+        const prov = finalOpenProvinces[mIdx];
+        edges.push({
+          from: provOffset + mIdx,
+          to: sink,
+          cap: byProvinceParty[prov.id].finalOpenSeats,
+          cost: 0,
+        });
+      }
+
+      // Parti -> Kendi İttifak/Birim Boş Kontenjan Slotları (Öncelikli) ve Genel İl Havuzu (Yedek)
+      for (let pIdx = 0; pIdx < P; pIdx++) {
+        const pid = activeMBParties[pIdx];
+        const ent = partyToEntity[pid];
+        const eid = ent ? ent.id : pid;
+
+        for (let mIdx = 0; mIdx < M; mIdx++) {
+          const prov = finalOpenProvinces[mIdx];
+          const pInfo = byProvinceEntity[prov.id];
+          const pp = byProvinceParty[prov.id];
+          const prox = pp.quotaProximity[pid] || 0;
+          // Artık oy 0 ise bile o ilde partinin D'Hondt potansiyeline göre anlamlı küçük tie-breaker
+          const tieBreak =
+            pInfo.quota > 1e-9
+              ? Math.min(0.99, (pInfo.partyAbsVotes[pid] || 0) / ((pp.dCur[pid] + 1) * pInfo.quota))
+              : 0;
+          const proxScore = Math.round(prox * 1000000 + tieBreak * 100);
+
+          // A) Kendi ittifakı/birimi için boş kontenjan olan il -> KESİN ÖNCELİK
+          const sn = slotNodes[`${prov.id}::${eid}`];
+          if (sn && sn.cap > 0) {
+            edges.push({
+              from: partyOffset + pIdx,
+              to: sn.nodeId,
+              cap: 1,
+              cost: -ALLIANCE_PRIORITY - proxScore,
+              meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: true, isOverflow: false },
+            });
+            if (sn.cap > 1) {
+              edges.push({
+                from: partyOffset + pIdx,
+                to: sn.nodeId,
+                cap: sn.cap - 1,
+                cost: -ALLIANCE_PRIORITY + OVERFLOW_PENALTY - proxScore,
+                meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: true, isOverflow: true },
+              });
+            }
+          }
+
+          // B) Yedek (genel boş koltuk havuzu) -> sadece kendi ittifak kontenjanı yoksa kullanılır
+          edges.push({
+            from: partyOffset + pIdx,
+            to: provOffset + mIdx,
+            cap: 1,
+            cost: -proxScore,
+            meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: false, isOverflow: false },
+          });
+          if (pp.finalOpenSeats > 1) {
+            edges.push({
+              from: partyOffset + pIdx,
+              to: provOffset + mIdx,
+              cap: pp.finalOpenSeats - 1,
+              cost: OVERFLOW_PENALTY - proxScore,
+              meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: false, isOverflow: true },
+            });
+          }
+        }
+      }
+
+      const { adj } = solveMinCostMaxFlow(nodeCount, source, sink, edges);
+
+      for (let pIdx = 0; pIdx < P; pIdx++) {
+        const u = partyOffset + pIdx;
+        for (const edge of adj[u]) {
+          if (edge.flow > 0 && edge.meta && edge.meta.type === 'assign') {
+            const { pid, provId, usedAllianceSlot, isOverflow } = edge.meta;
+            const pInfo = byProvinceEntity[provId];
+            const pp = byProvinceParty[provId];
+            const ent = partyToEntity[pid];
+            const prov = PROVINCE_MAP[provId];
+            pp.s3Final[pid] += edge.flow;
+
+            for (let k = 0; k < edge.flow; k++) {
+              const outRec = {
+                partyId: pid,
+                allianceId: ent && ent.type === 'alliance' ? ent.id : null,
+                allianceName: ent && ent.type === 'alliance' ? ent.name : null,
+                usedAllianceSlot: Boolean(usedAllianceSlot && ent && ent.type === 'alliance'),
+                provId,
+                plate: prov.plate,
+                provName: prov.name,
+                remVote: pp.remainderVotes[pid] || 0,
+                quota: pInfo.quota || 0,
+                proximity: pp.quotaProximity[pid] || 0,
+                isOverflow,
+              };
+              pp.mbAssignments.push(outRec);
+              allAssignments.push(outRec);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // =====================================================================
+  // 5. AŞAMA: Nihai Parti ve İl Sonuçlarını Paketle
+  // =====================================================================
+  const seatsTotal = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const stage1RawSeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const stage1SeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const deductedSeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const nationalRemainderSeats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const byProvince = {};
+
+  for (const prov of provincesList) {
+    const pInfo = byProvinceEntity[prov.id];
+    const pp = byProvinceParty[prov.id];
+    const seats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+
+    for (const pid of eligibleIds) {
+      seats[pid] = (pp.dCur[pid] || 0) + (pp.s3Final[pid] || 0);
+      seatsTotal[pid] += seats[pid];
+      stage1RawSeatsByParty[pid] += pp.dRaw[pid] || 0;
+      stage1SeatsByParty[pid] += pp.dCur[pid] || 0;
+      deductedSeatsByParty[pid] += pp.dDed[pid] || 0;
+      nationalRemainderSeats[pid] += pp.s3Final[pid] || 0;
+    }
+
+    // İl bazında çok partili ittifak dökümü (direkt + bakiye kırılımıyla)
+    const allianceBreakdown = [];
+    for (const ent of entityList) {
+      if (ent.type !== 'alliance' || ent.members.length <= 1) continue;
+      const memberSeatsObj = {};
+      const memberDirectObj = {};
+      const memberMBObj = {};
+      let totalAllSeats = 0;
+      let totalAllDirect = 0;
+      let totalAllMB = 0;
+
+      for (const m of ent.members) {
+        const md = pp.dCur[m] || 0;
+        const mmb = pp.s3Final[m] || 0;
+        memberDirectObj[m] = md;
+        memberMBObj[m] = mmb;
+        memberSeatsObj[m] = md + mmb;
+        totalAllDirect += md;
+        totalAllMB += mmb;
+        totalAllSeats += md + mmb;
+      }
+
+      const allianceVotePct = ent.members.reduce((acc, m) => acc + (pInfo.pctObj[m] || 0), 0);
+      allianceBreakdown.push({
+        id: ent.id,
+        name: ent.name,
+        color: ent.color,
+        votePct: allianceVotePct,
+        totalSeats: totalAllSeats,
+        stage1Seats: totalAllDirect,
+        stage3Seats: totalAllMB,
+        macroDirectSeats: pInfo.s1[ent.id] || 0,
+        macroOpenSlots: pp.entityOpenSlots[ent.id] || 0,
+        deductedSeats: pInfo.ded[ent.id] || 0,
+        memberSeats: memberSeatsObj,
+        memberDirectSeats: memberDirectObj,
+        memberMBSeats: memberMBObj,
+        members: ent.members,
+      });
+    }
+
+    const totalDirectInProv = eligibleIds.reduce((acc, pid) => acc + (pp.dCur[pid] || 0), 0);
+
+    byProvince[prov.id] = {
+      seats,
+      stage1RawSeats: pp.dRaw,
+      stage1Seats: pp.dCur,
+      deductedSeats: pp.dDed,
+      stage3Seats: pp.s3Final,
+      lockedPartyId: pp.lockedPartyId,
+      gotFirstPlaceGuarantee: pInfo.gotFirstPlaceGuarantee,
+      assignedCount: totalDirectInProv,
+      openSeats: pp.finalOpenSeats,
+      quota: pInfo.quota,
+      absVotes: pInfo.partyAbsVotes,
+      remainderVotes: pp.remainderVotes,
+      quotaProximity: pp.quotaProximity,
+      mbAssignments: pp.mbAssignments,
+      mbDeductionRecords: pInfo.deductionRecords,
+      allianceBreakdown,
+    };
+  }
+
+  allAssignments.sort((a, b) => (b.proximity - a.proximity) || (b.remVote - a.remVote));
+  rawDeductions.sort((a, b) => (a.lastSeatMargin - b.lastSeatMargin) || (a.absVote - b.absVote));
+
+  const avgProximityPct =
+    allAssignments.length > 0
+      ? (allAssignments.reduce((acc, a) => acc + a.proximity, 0) / allAssignments.length) * 100
+      : 0;
+
+  const nationalCutoffQuotient = awardLog.length > 0 ? awardLog[awardLog.length - 1].quotient : 0;
+
+  return {
+    seatsTotal,
+    nationalTargetSeats,
+    stage1RawSeatsByParty,
+    stage1SeatsByParty,
+    deductedSeatsByParty,
+    deductedTotalSeats,
+    nationalRemainderSeats,
+    overhangByParty,
+    overhangCutByParty,
+    totalOverhang,
+    entityOverhang,
+    isAlliancePoolActive,
+    stage1TotalSeats,
+    nationalRemainderPool,
+    nationalQuota: nationalCutoffQuotient,
+    byProvince,
+    allAssignments,
+    mbDeductions: rawDeductions,
+    avgProximityPct,
+  };
+}
+
+function computeDHondt(votesObj, seatCount, eligibleIds) {
+  const seats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  for (let s = 0; s < seatCount; s++) {
+    let bestParty = null;
+    let bestQuotient = -1;
+    for (const pid of eligibleIds) {
+      const v = votesObj[pid] || 0;
+      const q = v / (seats[pid] + 1);
+      if (q > bestQuotient) {
+        bestQuotient = q;
+        bestParty = pid;
+      }
+    }
+    if (bestParty) seats[bestParty]++;
+  }
+  return seats;
+}
+
+function computeDHondtWithAlliances(votesObj, seatCount, eligibleIds, entities) {
+  const seats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const allianceBreakdown = [];
+
+  const hasMulti = entities && entities.some((e) => e.type === 'alliance' && e.members.length > 1);
+  if (!hasMulti) {
+    return { seats: computeDHondt(votesObj, seatCount, eligibleIds), allianceBreakdown };
+  }
+
+  const entityVotes = {};
+  const entitySeats = {};
+  for (const ent of entities) {
+    entityVotes[ent.id] = ent.members.reduce((acc, m) => acc + (votesObj[m] || 0), 0);
+    entitySeats[ent.id] = 0;
+  }
+
+  // 1. Aşama: Birimler arasında D'Hondt
+  for (let s = 0; s < seatCount; s++) {
+    let bestId = null;
+    let bestQ = -1;
+    for (const ent of entities) {
+      const v = entityVotes[ent.id] || 0;
+      const q = v / (entitySeats[ent.id] + 1);
+      if (q > bestQ + 1e-9 || (Math.abs(q - bestQ) <= 1e-9 && bestId && v > (entityVotes[bestId] || 0))) {
+        bestQ = q;
+        bestId = ent.id;
+      }
+    }
+    if (bestId) entitySeats[bestId]++;
+  }
+
+  // 2. Aşama: İttifak içi D'Hondt
+  for (const ent of entities) {
+    const eTotal = entitySeats[ent.id] || 0;
+    if (ent.type === 'party') {
+      seats[ent.id] = eTotal;
+    } else {
+      const inner = distributeAllianceSeatsOrdered(votesObj, eTotal, ent.members);
+      for (const m of ent.members) {
+        seats[m] = inner.seats[m] || 0;
+      }
+      allianceBreakdown.push({
+        id: ent.id,
+        name: ent.name,
+        color: ent.color,
+        votePct: entityVotes[ent.id],
+        totalSeats: eTotal,
+        stage1Seats: eTotal,
+        stage3Seats: 0,
+        deductedSeats: 0,
+        memberSeats: inner.seats,
+        members: ent.members,
+      });
+    }
+  }
+
+  return { seats, allianceBreakdown };
+}
+
+function computeBaselineSeats(thresholdEnabled, seatSystem = 'dhondt', alliances = [], allianceMode = 'allianceSeats') {
+  const baseNational = Object.fromEntries(PARTIES.map((p) => [p.id, p.base]));
+  const entityCtx = buildElectionEntities(baseNational, thresholdEnabled, alliances, allianceMode);
+  const eligible = entityCtx.eligibleIds;
+  const entities = entityCtx.entities;
+
+  if (seatSystem === 'milliBakiye') {
+    return computeMilliBakiye(PROVINCES, (prov) => prov.base, eligible, entities).seatsTotal;
+  }
+
+  const totals = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  for (const prov of PROVINCES) {
+    const { seats: s } = computeDHondtWithAlliances(prov.base, prov.mv, eligible, entities);
+    for (const pid of Object.keys(s)) totals[pid] += s[pid];
+  }
+  return totals;
+}
+
+/*************************************************************************
+ * 6. ANA SİMÜLASYON MOTORU (ORANSAL + DİRİCHLET + IPF + İTTİFAK + VEKİL)
+ *************************************************************************/
+function runSimulation() {
+  const t0 = performance.now();
+
+  // 1. Hedef oyları topla ve normalize et
+  const totalTarget = PARTIES.reduce((acc, p) => acc + Math.max(0, Number(state.targetVotes[p.id]) || 0), 0);
+  const normTarget = {};
+  for (const p of PARTIES) {
+    const raw = Math.max(0, Number(state.targetVotes[p.id]) || 0);
+    normTarget[p.id] = totalTarget > 0 ? (raw / totalTarget) * 100 : p.base;
+  }
+
+  // 2. Stokastik Dirichlet Ulusal Örnekleme
+  const isStochastic = state.uncertaintyNational > 0 || state.uncertaintyProvince > 0;
+  const rng = createMulberry32(state.simSeed);
+  const sampledNational =
+    state.uncertaintyNational > 0
+      ? sampleDirichletFromPct(normTarget, state.uncertaintyNational, rng)
+      : { ...normTarget };
+
+  // Parti bazında ulusal artış/azalış meta bilgileri
+  const partyMeta = {};
+  let totalNationalDrop = 0;
+  for (const p of PARTIES) {
+    const diff = sampledNational[p.id] - p.base;
+    const ratio = p.base > 0.01 ? sampledNational[p.id] / p.base : 1;
+    if (diff < 0) totalNationalDrop += -diff;
+    partyMeta[p.id] = { base: p.base, target: sampledNational[p.id], diff, ratio };
+  }
+
+  // 3. 81 İle Oransal Swing + İsteğe Bağlı İl Bazlı Dirichlet Sapma
+  let rawProvinceMatrix = {};
+  for (const prov of PROVINCES) {
+    const proj = {};
+    let sumProj = 0;
+    for (const p of PARTIES) {
+      const baseV = prov.base[p.id] || 0;
+      const meta = partyMeta[p.id];
+      // Oransal ölçekleme + sıfıra yakın illerde büyüyen partiler için küçük taban geçişi
+      let val = baseV * meta.ratio;
+      if (meta.diff > 0 && baseV < 0.35) {
+        val += meta.diff * 0.12;
+      }
+      val = Math.max(0.01, val);
+      proj[p.id] = val;
+      sumProj += val;
+    }
+    for (const p of PARTIES) {
+      proj[p.id] = (proj[p.id] / sumProj) * 100;
+    }
+    // İl bazlı belirsizlik ekle
+    rawProvinceMatrix[prov.id] =
+      state.uncertaintyProvince > 0
+        ? sampleDirichletFromPct(proj, state.uncertaintyProvince, rng)
+        : proj;
+  }
+
+  // 4. IPF (RAS) Ulusal Tutarlılık Dengelemesi
+  let ipfApplied = false;
+  let ipfIterations = 0;
+  let ipfMaxErrPct = 0;
+  if (state.ipfEnabled) {
+    const ipfOut = applyIPF(rawProvinceMatrix, sampledNational, 45, 0.002);
+    rawProvinceMatrix = ipfOut.result;
+    ipfApplied = true;
+    ipfIterations = ipfOut.iterations;
+    ipfMaxErrPct = ipfOut.maxErrPct;
+  }
+
+  // İl bazlı kazananlar, sıralama ve ağırlıklı ulusal toplamlar
+  const provinceResults = {};
+  const provinceWinnersCount = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const baseWinnersCount = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const weightedVoteSums = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  const flippedProvinces = [];
+
+  for (const prov of PROVINCES) {
+    const simVotes = rawProvinceMatrix[prov.id];
+    for (const p of PARTIES) {
+      weightedVoteSums[p.id] += (simVotes[p.id] / 100) * prov.votes;
+    }
+
+    const ranked = PARTIES.map((p) => ({
+      id: p.id,
+      val: simVotes[p.id] || 0,
+      base: prov.base[p.id] || 0,
+      diff: (simVotes[p.id] || 0) - (prov.base[p.id] || 0),
+    })).sort((a, b) => b.val - a.val);
+
+    const baseRanked = PARTIES.map((p) => ({
+      id: p.id,
+      val: prov.base[p.id] || 0,
+    })).sort((a, b) => b.val - a.val);
+
+    const winnerId = ranked[0].id;
+    const baseWinnerId = baseRanked[0].id;
+    const flipped = winnerId !== baseWinnerId;
+
+    provinceWinnersCount[winnerId] = (provinceWinnersCount[winnerId] || 0) + 1;
+    baseWinnersCount[baseWinnerId] = (baseWinnersCount[baseWinnerId] || 0) + 1;
+    if (flipped) flippedProvinces.push(prov.id);
+
+    provinceResults[prov.id] = {
+      province: prov,
+      simVotes,
+      ranked,
+      winnerId,
+      baseWinnerId,
+      flipped,
+      seats: null,
+      stage1RawSeats: null,
+      stage1Seats: null,
+      deductedSeats: null,
+      stage3Seats: null,
+      lockedPartyId: null,
+      gotFirstPlaceGuarantee: false,
+      stage1SeatsCount: 0,
+      openSeats: 0,
+      provQuota: 0,
+      mbAbsVotes: null,
+      mbRemainderVotes: null,
+      mbQuotaProximity: null,
+      mbAssignments: [],
+      mbDeductionRecords: [],
+      allianceBreakdown: [],
+    };
+  }
+
+  const weightedNational = {};
+  const totalWeightedSum = Object.values(weightedVoteSums).reduce((a, b) => a + b, 0);
+  for (const p of PARTIES) {
+    weightedNational[p.id] = totalWeightedSum > 0 ? (weightedVoteSums[p.id] / totalWeightedSum) * 100 : 0;
+  }
+
+  // 5. İttifak Birimleri ve Baraj Hesabı
+  const entityCtx = buildElectionEntities(
+    weightedNational,
+    state.thresholdEnabled,
+    state.alliances,
+    state.allianceMode
+  );
+  const activePool = entityCtx.eligibleIds;
+  const entities = entityCtx.entities;
+
+  let seatsTotal = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let nationalTargetSeats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let stage1RawSeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let stage1SeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let deductedSeatsByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let deductedTotalSeats = 0;
+  let nationalRemainderSeats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let overhangByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let overhangCutByParty = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let totalOverhang = 0;
+  let stage1TotalSeats = 600;
+  let nationalRemainderPool = 0;
+  let nationalQuota = 0;
+  let mbAllAssignments = [];
+  let mbDeductions = [];
+  let mbAvgProximityPct = 0;
+
+  if (state.seatSystem === 'milliBakiye') {
+    const mb = computeMilliBakiye(
+      PROVINCES,
+      (prov) => provinceResults[prov.id].simVotes,
+      activePool,
+      entities
+    );
+    seatsTotal = mb.seatsTotal;
+    nationalTargetSeats = mb.nationalTargetSeats;
+    stage1RawSeatsByParty = mb.stage1RawSeatsByParty;
+    stage1SeatsByParty = mb.stage1SeatsByParty;
+    deductedSeatsByParty = mb.deductedSeatsByParty;
+    deductedTotalSeats = mb.deductedTotalSeats;
+    nationalRemainderSeats = mb.nationalRemainderSeats;
+    overhangByParty = mb.overhangByParty;
+    overhangCutByParty = mb.overhangCutByParty;
+    totalOverhang = mb.totalOverhang;
+    stage1TotalSeats = mb.stage1TotalSeats;
+    nationalRemainderPool = mb.nationalRemainderPool;
+    nationalQuota = mb.nationalQuota;
+    mbAllAssignments = mb.allAssignments;
+    mbDeductions = mb.mbDeductions;
+    mbAvgProximityPct = mb.avgProximityPct;
+
+    for (const prov of PROVINCES) {
+      const res = provinceResults[prov.id];
+      const pInfo = mb.byProvince[prov.id];
+      res.seats = pInfo.seats;
+      res.stage1RawSeats = pInfo.stage1RawSeats;
+      res.stage1Seats = pInfo.stage1Seats;
+      res.deductedSeats = pInfo.deductedSeats;
+      res.stage3Seats = pInfo.stage3Seats;
+      res.lockedPartyId = pInfo.lockedPartyId;
+      res.gotFirstPlaceGuarantee = pInfo.gotFirstPlaceGuarantee;
+      res.stage1SeatsCount = pInfo.assignedCount;
+      res.openSeats = pInfo.openSeats;
+      res.provQuota = pInfo.quota;
+      res.mbAbsVotes = pInfo.absVotes;
+      res.mbRemainderVotes = pInfo.remainderVotes;
+      res.mbQuotaProximity = pInfo.quotaProximity;
+      res.mbAssignments = pInfo.mbAssignments;
+      res.mbDeductionRecords = pInfo.mbDeductionRecords;
+      res.allianceBreakdown = pInfo.allianceBreakdown || [];
+    }
+  } else {
+    for (const prov of PROVINCES) {
+      const res = provinceResults[prov.id];
+      const { seats: provSeats, allianceBreakdown } = computeDHondtWithAlliances(
+        res.simVotes,
+        prov.mv,
+        activePool,
+        entities
+      );
+      res.seats = provSeats;
+      res.stage1RawSeats = { ...provSeats };
+      res.stage1Seats = { ...provSeats };
+      res.deductedSeats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+      res.stage3Seats = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+      res.stage1SeatsCount = prov.mv;
+      res.openSeats = 0;
+      res.provQuota = 0;
+      res.allianceBreakdown = allianceBreakdown;
+      for (const pid of Object.keys(provSeats)) {
+        seatsTotal[pid] += provSeats[pid];
+        stage1RawSeatsByParty[pid] += provSeats[pid];
+        stage1SeatsByParty[pid] += provSeats[pid];
+      }
+    }
+  }
+
+  // Aktif ittifakların toplam ulusal oy ve sandalye özetleri
+  const allianceStats = entityCtx.validAlliances.map((all) => {
+    const totalSeats = all.members.reduce((acc, m) => acc + (seatsTotal[m] || 0), 0);
+    return {
+      ...all,
+      totalSeats,
+    };
+  });
+
+  const elapsedMs = performance.now() - t0;
+
+  return {
+    totalTarget,
+    totalNationalDrop,
+    partyMeta,
+    isStochastic,
+    sampledNational,
+    ipfApplied,
+    ipfIterations,
+    ipfMaxErrPct,
+    elapsedMs,
+    provinceResults,
+    provinceWinnersCount,
+    baseWinnersCount,
+    flippedProvinces,
+    weightedNational,
+    seatSystem: state.seatSystem,
+    allianceMode: state.allianceMode,
+    allianceStats,
+    hasMultiMemberAlliance: entityCtx.hasMultiMemberAlliance,
+    memberToAlliance: entityCtx.memberToAlliance,
+    seatsTotal,
+    nationalTargetSeats,
+    stage1RawSeatsByParty,
+    stage1SeatsByParty,
+    deductedSeatsByParty,
+    deductedTotalSeats,
+    nationalRemainderSeats,
+    overhangByParty,
+    overhangCutByParty,
+    totalOverhang,
+    stage1TotalSeats,
+    nationalRemainderPool,
+    nationalQuota,
+    mbAllAssignments,
+    mbDeductions,
+    mbAvgProximityPct,
+    eligibleParties: activePool,
+  };
+}
