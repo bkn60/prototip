@@ -16,7 +16,7 @@
 
 
   <!-- Özel Stiller -->
-  <link rel="stylesheet" href="css/style.css?v=11.3" />
+  <link rel="stylesheet" href="css/style.css?v=11.4" />
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
 
@@ -40,6 +40,14 @@
       </div>
 
       <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-xs shadow-xs">
+          <button type="button" data-election-view="parliament" class="election-view-btn px-3 py-1.5 rounded-lg font-extrabold bg-slate-900 text-white transition">
+            🏛️ Milletvekili
+          </button>
+          <button type="button" data-election-view="presidential" class="election-view-btn px-3 py-1.5 rounded-lg font-bold text-slate-700 hover:bg-slate-200/70 transition">
+            🗳️ Cumhurbaşkanlığı
+          </button>
+        </div>
         <button
           id="toggleMethodologyBtn"
           type="button"
@@ -105,6 +113,16 @@
             <span class="font-semibold">İttifak Bazlı Vekil (2018 Yasası / Ortak Havuz):</span> İttifak oyları hem barajda hem de vekil dağıtımında tek blok gibi birleştirilir. <span class="font-semibold">D'Hondt</span> modunda her ilde önce ittifakların ve tekil partilerin toplam vekil sayısı bulunur, ardından ittifakın kazandığı koltuklar ortaklara kendi il oylarıyla D'Hondt ile paylaştırılır. <span class="font-semibold">Milli Bakiye</span> modunda ise iki katmanlı hesap işler: (1) Önce ittifaklar tek parti gibi varsayılarak 600 MV ülke hedefleri, illerdeki direkt vekiller ve ittifaklara düşen boş bakiye kontenjanı illeri bulunur; (2) Ardından ittifak içi D'Hondt ile her partinin kendi ülke kontenjanı ve il direkt vekilleri hesaplanır (fazla direkt vekil varsa ittifak içinde eksiltilip o ilde ittifak kontenjanı açılır); (3) Son aşamada ittifakların boş kontenjanı bulunan illeri <span class="font-semibold">2 MV → 3 MV → Diğerleri</span> sırasıyla ve <span class="font-semibold">ittifakın kota yakınlığı en yüksekten küçüğe doğru</span> tek tek gezilir; sırası gelen ilde diğer illere bakılmaksızın o ittifakta bakiye hakkı kalan partilerden o ildeki kotaya en yakın olana vekil verilir.
           </p>
         </div>
+
+        <div class="bg-white p-3.5 rounded-xl border border-violet-200 bg-violet-50/30 md:col-span-2 xl:col-span-4 space-y-1.5">
+          <div class="font-bold text-violet-950">7. Cumhurbaşkanlığı Seçimi Modeli (Direkt/Dolaylı Aday · Katsayılı İl/İlçe Dağıtımı · IPF)</div>
+          <p class="leading-relaxed">
+            <span class="font-semibold">Ülke Geneli &amp; Aday Ataması:</span> Her partinin çıkan ülke geneli oyu, belirlenen yüzdelerle düz biçimde adaylara dağıtılarak adayların ulusal hedefleri bulunur. Her adayın en fazla bir ana (direkt) partisi olabilir veya aday partisiz olabilir; ancak <span class="font-semibold">her partinin mutlaka tek bir adayı</span> bulunur. Direkt adayı olmayan partilere önce <span class="font-semibold">ittifak ortaklarının direkt adayları</span> içinden en çok oy verdiği aday, yoksa tüm adaylar içinde en çok oy verdiği aday <span class="font-semibold">dolaylı aday</span> olarak atanır.
+          </p>
+          <p class="leading-relaxed">
+            <span class="font-semibold">İl / İlçe Katsayılı Dağıtım &amp; %10 Minimum Taban:</span> Bir bölgede kaynak parti <code class="px-1 bg-white rounded font-mono text-[11px]">p</code>'nin oylarından direkt partili diğer bir aday <code class="px-1 bg-white rounded font-mono text-[11px]">c</code>'ye (ana partisi <code class="px-1 bg-white rounded font-mono text-[11px]">q</code>) gidecek pay, yerel/ulusal güç katsayıları (<code class="px-1 bg-white rounded font-mono text-[11px]">kₚ = Vᵢ,ₚ/Nₚ</code>, <code class="px-1 bg-white rounded font-mono text-[11px]">k_q = Vᵢ,q/N_q</code>) ile <code class="px-1 bg-white rounded font-mono text-[11px]">100 · (k_q · w) / (k_q · w + kₚ · (100−w))</code> formülüyle hesaplanır; partisiz adaylara düz oran <code class="px-1 bg-white rounded font-mono text-[11px]">w</code> gider. Kaynak partinin kendi (direkt veya dolaylı) adayında kalan pay, ulusal oranın <span class="font-semibold">%10'unun</span> (<code class="px-1 bg-white rounded font-mono text-[11px]">w_kendi / 10</code>) altına düşerse bu minimum taban sabitlenip diğer paylar toplamı 100 olacak biçimde dengelenir. Son adımda 81 il sonuçları ulusal hedeflere, 973 ilçe sonuçları ise il CB sonuçlarına <span class="font-semibold">IPF (RAS)</span> ile dengelenir.
+          </p>
+        </div>
       </div>
     </div>
   </header>
@@ -118,7 +136,7 @@
   <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4 flex-1">
 
     <!-- ÜST ÖZET KARTLARI: TBMM 600 MV + KPI KARTLARI -->
-    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+    <section id="parliamentTopSection" class="grid grid-cols-1 xl:grid-cols-12 gap-4">
       <!-- TBMM Sandalye Dağılım Kartı -->
       <div class="xl:col-span-8 bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
@@ -199,6 +217,148 @@
         <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col justify-between">
           <div class="text-[11px] font-bold text-slate-500">İl Birincilikleri</div>
           <div id="kpiProvinceWinners" class="mt-1.5 flex flex-wrap gap-1 text-[10.5px] font-bold tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ÜST ÖZET KARTLARI: CUMHURBAŞKANLIĞI SEÇİMİ (%50 + 1) + KPI KARTLARI -->
+    <section id="presidentialTopSection" class="hidden grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- CB Oy Dağılım Kartı -->
+      <div class="xl:col-span-8 bg-white rounded-2xl border border-violet-200 p-4 shadow-xs flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div>
+            <h2 id="presCardTitle" class="text-sm sm:text-base font-extrabold text-slate-900">
+              Cumhurbaşkanlığı Seçimi Tahmini (%50 + 1)
+            </h2>
+            <p class="text-[11px] text-slate-500">
+              1. Turda Seçilme Eşiği: <strong class="text-slate-700">%50,01</strong> · Geçilmezse ilk 2 aday 2. tura kalır
+            </p>
+          </div>
+          <div id="presRoundStatusBadge" class="text-xs font-extrabold px-3 py-1 rounded-xl bg-violet-50 text-violet-900 border border-violet-200 tabular-nums">
+            —
+          </div>
+        </div>
+
+        <!-- %100 CB Yığılmış Çubuğu + %50 Çizgisi -->
+        <div class="mt-3 relative">
+          <div id="presBar" class="w-full h-8 rounded-xl overflow-hidden flex bg-slate-100 border border-slate-200 shadow-inner">
+            <!-- JS ile doldurulur -->
+          </div>
+          <div class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 pointer-events-none" title="%50 Salt Çoğunluk">
+            <span class="absolute -top-4 left-1/2 -translate-x-1/2 text-[9px] font-extrabold text-slate-700 bg-white px-1 rounded">%50</span>
+          </div>
+        </div>
+
+        <!-- CB IPF Dengeleme Özeti -->
+        <div id="presIpfSummaryBar" class="mt-2 px-2.5 py-1.5 rounded-lg bg-violet-50/70 border border-violet-200/80 text-[10.5px] text-violet-950 flex flex-wrap items-center justify-between gap-1 tabular-nums">
+          <!-- JS ile doldurulur -->
+        </div>
+
+        <!-- Aday Sonuç Rozetleri -->
+        <div id="presLegend" class="flex flex-wrap gap-x-2.5 gap-y-1.5 mt-2.5 text-xs tabular-nums">
+          <!-- JS ile doldurulur -->
+        </div>
+      </div>
+
+      <!-- Sağ CB KPI Kartları (4'lü Özet) -->
+      <div class="xl:col-span-4 grid grid-cols-2 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col justify-between">
+          <div class="text-[11px] font-bold text-slate-500">1. Aday (Ülke Geneli)</div>
+          <div id="kpiPresLeaderValue" class="text-lg sm:text-xl font-black text-slate-900 mt-1 tabular-nums">—</div>
+          <div id="kpiPresLeaderSub" class="text-[11px] text-slate-500 mt-1 tabular-nums">—</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col justify-between">
+          <div class="text-[11px] font-bold text-slate-500">Seçim Durumu</div>
+          <div id="kpiPresRoundValue" class="text-base sm:text-lg font-black text-slate-900 mt-1 tabular-nums">—</div>
+          <div id="kpiPresRoundSub" class="text-[11px] text-slate-500 mt-1 truncate tabular-nums">—</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col justify-between">
+          <div class="text-[11px] font-bold text-slate-500">1. ve 2. Aday Farkı</div>
+          <div id="kpiPresGapValue" class="text-lg sm:text-xl font-black text-indigo-700 mt-1 tabular-nums">—</div>
+          <div id="kpiPresGapSub" class="text-[11px] text-slate-500 mt-1 truncate tabular-nums">—</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col justify-between">
+          <div class="text-[11px] font-bold text-slate-500">CB İl Birincilikleri</div>
+          <div id="kpiPresProvinceWinners" class="mt-1.5 flex flex-wrap gap-1 text-[10.5px] font-bold tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUMHURBAŞKANLIĞI ADAY YÖNETİMİ & PARTİ TABANI DAĞITIM STÜDYOSU -->
+    <section id="presidentialStudioSection" class="hidden bg-white rounded-2xl border-2 border-violet-200/90 p-4 shadow-xs space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-sm sm:text-base font-extrabold text-slate-900">
+              🗳️ Cumhurbaşkanlığı Adayları &amp; Parti Tabanı Dağıtımı
+            </h2>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900 border border-violet-200">
+              Katsayılı İl/İlçe Modeli + IPF
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-0.5">
+            Aday ekleyin, ana partilerini (veya partisiz) belirleyin ve her parti tabanının yüzde kaçının hangi adaya gideceğini ayarlayın. Direkt adayı olmayan partiler (önce ittifak önceliğiyle) otomatik dolaylı adaya bağlanır.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button type="button" data-pres-preset="preset2023" class="pres-preset-btn px-2.5 py-1 rounded-lg font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 transition">
+            2023 CB (3 Aday)
+          </button>
+          <button type="button" data-pres-preset="presetFourWay" class="pres-preset-btn px-2.5 py-1 rounded-lg font-bold bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 transition">
+            4 Adaylı (DEM + Partisiz)
+          </button>
+          <button type="button" data-pres-preset="presetRunoff" class="pres-preset-btn px-2.5 py-1 rounded-lg font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition">
+            2. Tur (2 Aday)
+          </button>
+          <button id="togglePresStudioBtn" type="button" class="px-2.5 py-1 rounded-lg font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition">
+            ▲ Gizle
+          </button>
+        </div>
+      </div>
+
+      <div id="presStudioBody" class="space-y-3">
+        <!-- Yeni Aday Ekleme + Tümünü %100'e Dengele -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-violet-50/50 border border-violet-200/80 rounded-xl p-2.5">
+          <div class="flex flex-wrap items-center gap-1.5 flex-1 min-w-[240px]">
+            <input
+              id="newPresCandNameInput"
+              type="text"
+              maxlength="28"
+              placeholder="Yeni aday adı (örn. Bağımsız Aday)..."
+              class="flex-1 min-w-[160px] max-w-xs px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-600"
+            />
+            <select id="newPresCandPartySelect" class="px-2.5 py-1.5 rounded-lg border border-violet-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none">
+              <!-- JS ile doldurulur -->
+            </select>
+            <button id="addPresCandBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-700 hover:bg-violet-800 text-white transition shadow-xs">
+              + Aday Ekle
+            </button>
+          </div>
+          <button id="normalizeAllPresTransfersBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition shadow-xs shrink-0">
+            Tüm Satırları %100'e Dengele
+          </button>
+        </div>
+
+        <!-- Aday Kartları -->
+        <div id="presCandidatesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+          <!-- JS ile doldurulur -->
+        </div>
+
+        <!-- Parti Tabanı -> Aday Dağıtım Matrisi -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800">Parti Tabanı → Aday Oy Dağıtım Matrisi (%)</span>
+            <span class="text-[10.5px] text-slate-500">Her partinin kendi (direkt veya dolaylı) adayında her ilde minimum ulusal oranın <strong>%10'u</strong> korunur.</span>
+          </div>
+          <div id="presTransferMatrixContainer" class="overflow-x-auto custom-scroll">
             <!-- JS ile doldurulur -->
           </div>
         </div>
@@ -485,26 +645,46 @@
 
             <!-- Harita Görünüm Kontrolleri -->
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-                <button type="button" data-map-mode="winner" class="map-mode-btn px-2 py-1 rounded-md font-bold transition">
-                  Kazanan
-                </button>
-                <button type="button" data-map-mode="flipped" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  Değişenler
-                </button>
-                <button type="button" data-map-mode="party" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  Tek Parti
-                </button>
-                <button type="button" data-map-mode="alliance" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  İttifak
-                </button>
+              <div id="parlMapModeControls" class="inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+                  <button type="button" data-map-mode="winner" class="map-mode-btn px-2 py-1 rounded-md font-bold transition">
+                    Kazanan
+                  </button>
+                  <button type="button" data-map-mode="flipped" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Değişenler
+                  </button>
+                  <button type="button" data-map-mode="party" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Tek Parti
+                  </button>
+                  <button type="button" data-map-mode="alliance" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    İttifak
+                  </button>
+                </div>
+
+                <div id="mapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
+                  <span id="mapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                  <select id="mapPartySelect" aria-label="Haritada gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                    <!-- JS ile doldurulur -->
+                  </select>
+                </div>
               </div>
 
-              <div id="mapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
-                <span id="mapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
-                <select id="mapPartySelect" aria-label="Haritada gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
-                  <!-- JS ile doldurulur -->
-                </select>
+              <div id="presMapModeControls" class="hidden inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-violet-50 border border-violet-200">
+                  <button type="button" data-pres-map-mode="winner" class="pres-map-mode-btn px-2 py-1 rounded-md font-bold transition">
+                    Kazanan Aday
+                  </button>
+                  <button type="button" data-pres-map-mode="candidate" class="pres-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Tek Aday
+                  </button>
+                </div>
+
+                <div id="presMapCandSelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-violet-300 shadow-xs">
+                  <span id="presMapCandSelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                  <select id="presMapCandSelect" aria-label="Haritada gösterilecek CB adayı" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                    <!-- JS ile doldurulur -->
+                  </select>
+                </div>
               </div>
 
               <select id="seatDotSizeSelect" class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-700 focus:outline-none">
@@ -552,6 +732,11 @@
             <!-- JS ile doldurulur -->
           </div>
 
+          <!-- Cumhurbaşkanlığı Harita Özeti & Tek Aday Renk Skalası (Sadece CB modunda görünür) -->
+          <div id="mapPresLegendBar" class="hidden mt-2.5 px-3 py-2.5 rounded-xl bg-violet-50/70 border border-violet-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
           <!-- 973 İlçe Ulusal Özet Şeridi (Sadece 973 İlçe TR modunda görünür) -->
           <div id="nationalDistrictSummaryBar" class="hidden mt-2.5 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <!-- JS ile doldurulur -->
@@ -576,26 +761,46 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
-              <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-                <button type="button" data-district-map-mode="winner" class="district-map-mode-btn px-2 py-1 rounded-md font-bold transition">
-                  Kazanan
-                </button>
-                <button type="button" data-district-map-mode="flipped" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  Değişenler
-                </button>
-                <button type="button" data-district-map-mode="party" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  Tek Parti
-                </button>
-                <button type="button" data-district-map-mode="alliance" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
-                  İttifak
-                </button>
+              <div id="parlDistMapModeControls" class="inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+                  <button type="button" data-district-map-mode="winner" class="district-map-mode-btn px-2 py-1 rounded-md font-bold transition">
+                    Kazanan
+                  </button>
+                  <button type="button" data-district-map-mode="flipped" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Değişenler
+                  </button>
+                  <button type="button" data-district-map-mode="party" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Tek Parti
+                  </button>
+                  <button type="button" data-district-map-mode="alliance" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    İttifak
+                  </button>
+                </div>
+
+                <div id="districtMapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
+                  <span id="districtMapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                  <select id="districtMapPartySelect" aria-label="İlçe haritasında gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                    <!-- JS ile doldurulur -->
+                  </select>
+                </div>
               </div>
 
-              <div id="districtMapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
-                <span id="districtMapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
-                <select id="districtMapPartySelect" aria-label="İlçe haritasında gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
-                  <!-- JS ile doldurulur -->
-                </select>
+              <div id="presDistMapModeControls" class="hidden inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-violet-50 border border-violet-200">
+                  <button type="button" data-pres-dist-map-mode="winner" class="pres-dist-map-mode-btn px-2 py-1 rounded-md font-bold transition">
+                    Kazanan Aday
+                  </button>
+                  <button type="button" data-pres-dist-map-mode="candidate" class="pres-dist-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                    Tek Aday
+                  </button>
+                </div>
+
+                <div id="presDistCandSelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-violet-300 shadow-xs">
+                  <span id="presDistCandSelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                  <select id="presDistCandSelect" aria-label="İlçe haritasında gösterilecek CB adayı" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                    <!-- JS ile doldurulur -->
+                  </select>
+                </div>
               </div>
               <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-700 cursor-pointer select-none">
                 <input id="showDistrictLabelsToggle" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
@@ -639,6 +844,11 @@
             <!-- JS ile doldurulur -->
           </div>
 
+          <!-- Seçili İl Cumhurbaşkanlığı Renk Skalası (Sadece CB modunda görünür) -->
+          <div id="districtPresLegendBar" class="hidden px-3 py-2 rounded-xl bg-violet-50/70 border border-violet-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
             <!-- Sol: Seçili İlin İnteraktif SVG İlçe Haritası -->
             <div class="xl:col-span-7 bg-slate-50/80 rounded-xl border border-slate-200/90 p-2 relative overflow-hidden">
@@ -660,7 +870,7 @@
               </div>
               <div class="overflow-x-auto">
                 <table class="w-full text-[11px] text-left border-collapse tabular-nums">
-                  <thead>
+                  <thead id="selectedDistrictTableHead">
                     <tr class="border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
                       <th class="py-1 pr-2">Parti</th>
                       <th class="py-1 px-1.5 text-right">Baz</th>
@@ -679,7 +889,7 @@
           <!-- İlçeler Karşılaştırma & İl Uyumlama Doğrulama Tablosu -->
           <div class="overflow-x-auto max-h-[300px] overflow-y-auto custom-scroll border border-slate-200 rounded-xl">
             <table class="w-full text-[11px] text-left border-collapse tabular-nums">
-              <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+              <thead id="provinceDistrictsTableHead" class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
                 <tr>
                   <th class="py-1.5 px-2.5">İlçe</th>
                   <th class="py-1.5 px-2 text-right">Geçerli Oy</th>
@@ -748,7 +958,7 @@
             <!-- Sol: İl Parti Oy & Vekil Tablosu -->
             <div class="xl:col-span-7 overflow-x-auto">
               <table class="w-full text-xs text-left border-collapse tabular-nums">
-                <thead>
+                <thead id="detailPartyTableHead">
                   <tr class="border-b border-slate-200 text-[10.5px] font-bold text-slate-500 uppercase">
                     <th class="py-1.5 pr-2">Parti</th>
                     <th class="py-1.5 px-2 text-right">2023</th>
@@ -776,7 +986,7 @@
     <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-extrabold text-slate-900">81 İl Karşılaştırmalı Sonuç Tablosu</h2>
+          <h2 id="provincesTableTitle" class="text-sm font-extrabold text-slate-900">81 İl Karşılaştırmalı Sonuç Tablosu</h2>
           <p class="text-[11px] text-slate-500">Satıra tıklayarak ili haritada seçebilir ve hesaplama kanıtını görüntüleyebilirsiniz.</p>
         </div>
 
@@ -804,7 +1014,7 @@
 
       <div class="overflow-x-auto max-h-[420px] overflow-y-auto custom-scroll border border-slate-200 rounded-xl">
         <table class="w-full text-xs text-left border-collapse tabular-nums">
-          <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
+          <thead id="provincesTableHead" class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
             <tr>
               <th class="py-2 px-3">İl</th>
               <th class="py-2 px-2 text-center">MV</th>
@@ -836,13 +1046,14 @@
   <!-- 3. SİMÜLASYON MODÜLLERİ (BAĞIMLILIK SIRASIYLA)                        -->
   <!-- ===================================================================== -->
   <script src="js/data.js?v=11.1"></script>
+  <script src="js/presidential.js?v=11.4"></script>
   <script src="js/turkey-districts-data.js?v=11.2"></script>
-  <script src="js/state.js?v=11.3"></script>
+  <script src="js/state.js?v=11.4"></script>
   <script src="js/math.js?v=11.1"></script>
   <script src="js/engine.js?v=11.1"></script>
   <script src="js/turkey-map-data.js?v=11.1"></script>
-  <script src="js/map.js?v=11.3"></script>
-  <script src="js/ui.js?v=11.3"></script>
-  <script src="js/main.js?v=11.3"></script>
+  <script src="js/map.js?v=11.4"></script>
+  <script src="js/ui.js?v=11.4"></script>
+  <script src="js/main.js?v=11.4"></script>
 </body>
 </html>
