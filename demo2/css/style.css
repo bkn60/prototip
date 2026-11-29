@@ -32,12 +32,23 @@ body {
 input[type='range'] {
   accent-color: #0f172a;
 }
-
-/* Demo ilçe haritası geçiş efektleri */
+/* İlçe haritası geçiş efektleri (İl görünümü ve 973 İlçe Türkiye görünümü) */
 .district-path {
-  transition: fill 200ms ease, stroke-width 140ms ease, filter 140ms ease, opacity 180ms ease;
+  transition: fill 180ms ease, stroke-width 120ms ease, opacity 160ms ease;
   cursor: pointer;
 }
 .district-path:hover {
-  filter: brightness(1.07);
+  filter: brightness(1.08);
+}
+.national-district-path {
+  cursor: pointer;
+  vector-effect: non-scaling-stroke;
+}
+.national-district-path:hover {
+  filter: brightness(1.1);
+}
+.national-province-border {
+  fill: none;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
 }
