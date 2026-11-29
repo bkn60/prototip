@@ -308,7 +308,11 @@ function showMapTooltip(event, provId) {
         : ''
     }
     <div class="mt-1.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400">
-      Tıklayarak hesaplama kanıtını açın
+      ${
+        typeof PROVINCE_DISTRICTS_DATA !== 'undefined' && PROVINCE_DISTRICTS_DATA[provId]
+          ? 'Tıklayarak hesaplama kanıtını ve <span class="text-amber-300 font-bold">ilçe haritasını (Demo)</span> açın'
+          : 'Tıklayarak hesaplama kanıtını açın'
+      }
     </div>
   `;
 
@@ -332,4 +336,178 @@ function moveMapTooltip(event) {
 function hideMapTooltip() {
   const tooltipEl = document.getElementById('mapTooltip');
   if (tooltipEl) tooltipEl.classList.add('hidden');
+}
+
+
+/*************************************************************************
+ * 8B. DEMO İLÇE HARİTASI MOTORU (TOKAT · 12 İLÇE SVG)
+ *************************************************************************/
+const districtMapRuntime = {
+  provId: null,
+  svg: null,
+  districtsG: null,
+  labelsG: null,
+};
+
+function renderDistrictMap(distSim) {
+  if (!distSim) return;
+  const svgEl = document.getElementById('tokatDistrictSvg');
+  if (!svgEl) return;
+
+  const svg = d3.select('#tokatDistrictSvg');
+  if (districtMapRuntime.provId !== distSim.provId) {
+    svg.attr('viewBox', distSim.viewBox || '-10 46 320 207.5').attr('preserveAspectRatio', 'xMidYMid meet');
+    svg.selectAll('*').remove();
+
+    const defs = svg.append('defs');
+    defs
+      .append('filter')
+      .attr('id', 'districtSelectedGlow')
+      .append('feDropShadow')
+      .attr('dx', 0)
+      .attr('dy', 1)
+      .attr('stdDeviation', 1.8)
+      .attr('flood-color', '#0f172a')
+      .attr('flood-opacity', 0.4);
+
+    const rootG = svg.append('g').attr('class', 'district-map-root');
+    districtMapRuntime.svg = svg;
+    districtMapRuntime.districtsG = rootG
+      .append('g')
+      .attr('class', 'districts-layer')
+      .attr('stroke-linecap', 'round')
+      .attr('stroke-linejoin', 'round');
+    districtMapRuntime.labelsG = rootG.append('g').attr('class', 'district-labels-layer pointer-events-none');
+    districtMapRuntime.provId = distSim.provId;
+
+    districtMapRuntime.districtsG
+      .selectAll('path.district-path')
+      .data(distSim.districts, (d) => d.id)
+      .join('path')
+      .attr('class', 'district-path')
+      .attr('data-dist-id', (d) => d.id)
+      .attr('d', (d) => d.d)
+      .on('mouseenter', (event, d) => showDistrictTooltip(event, distSim.provId, d.id))
+      .on('mousemove', (event) => moveMapTooltip(event))
+      .on('mouseleave', () => hideMapTooltip())
+      .on('click', (_, d) => selectDistrict(d.id));
+  }
+
+  // İlçe dolgularını güncelle
+  districtMapRuntime.districtsG
+    .selectAll('path.district-path')
+    .attr('fill', function () {
+      const did = this.getAttribute('data-dist-id');
+      const res = distSim.districtResults[did];
+      if (!res) return '#e2e8f0';
+      if (state.districtMapMode === 'flipped' && !res.flipped) {
+        return '#e2e8f0';
+      }
+      const winP = PARTY_MAP[res.winnerId];
+      return winP ? winP.color : '#94a3b8';
+    })
+    .attr('fill-opacity', function () {
+      const did = this.getAttribute('data-dist-id');
+      const res = distSim.districtResults[did];
+      if (!res) return 0.5;
+      if (state.districtMapMode === 'flipped') {
+        return res.flipped ? 0.94 : 0.45;
+      }
+      const topPct = res.ranked[0]?.val || 30;
+      return Math.min(0.95, Math.max(0.58, 0.45 + topPct / 100));
+    })
+    .attr('stroke', function () {
+      const did = this.getAttribute('data-dist-id');
+      return did === state.selectedDistrictId ? '#0f172a' : '#ffffff';
+    })
+    .attr('stroke-width', function () {
+      const did = this.getAttribute('data-dist-id');
+      return did === state.selectedDistrictId ? 2.1 : 1.0;
+    })
+    .attr('filter', function () {
+      const did = this.getAttribute('data-dist-id');
+      return did === state.selectedDistrictId ? 'url(#districtSelectedGlow)' : null;
+    });
+
+  // Seçili ilçeyi en üste al
+  districtMapRuntime.districtsG
+    .selectAll('path.district-path')
+    .filter(function () {
+      return this.getAttribute('data-dist-id') === state.selectedDistrictId;
+    })
+    .raise();
+
+  // İlçe Adları
+  districtMapRuntime.labelsG.selectAll('*').remove();
+  if (state.showDistrictLabels) {
+    districtMapRuntime.labelsG
+      .selectAll('text')
+      .data(distSim.districts, (d) => d.id)
+      .join('text')
+      .attr('x', (d) => d.center[0])
+      .attr('y', (d) => d.center[1] + 2)
+      .attr('text-anchor', 'middle')
+      .attr('font-size', '7.2px')
+      .attr('font-weight', '800')
+      .attr('fill', '#0f172a')
+      .attr('stroke', '#ffffff')
+      .attr('stroke-width', 2.2)
+      .attr('paint-order', 'stroke')
+      .text((d) => d.name);
+  }
+}
+
+function showDistrictTooltip(event, provId, distId) {
+  const tooltipEl = document.getElementById('mapTooltip');
+  if (!tooltipEl || !state.sim || !state.sim.districtDemos) return;
+  const distSim = state.sim.districtDemos[provId];
+  if (!distSim) return;
+  const res = distSim.districtResults[distId];
+  if (!res) return;
+
+  const dist = res.district;
+  const winP = PARTY_MAP[res.winnerId];
+  const baseWinP = PARTY_MAP[res.baseWinnerId];
+  const changeLine = res.flipped
+    ? `<div class="mt-1.5 text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">
+         El Değiştirdi: ${baseWinP.short} → ${winP.short}
+       </div>`
+    : '';
+
+  const top4Html = res.ranked
+    .slice(0, 4)
+    .map((item) => {
+      const p = PARTY_MAP[item.id];
+      const sign = item.diff > 0.005 ? '+' : '';
+      const diffColor =
+        item.diff > 0.005 ? 'text-emerald-400' : item.diff < -0.005 ? 'text-rose-400' : 'text-slate-400';
+      return `
+        <div class="flex items-center justify-between gap-2 py-0.5 tabular-nums">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${p.color}"></span>
+            <span class="truncate text-slate-200">${p.short}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="font-bold text-white">%${item.val.toFixed(2)}</span>
+            <span class="w-12 text-right text-[11px] ${diffColor}">${sign}${item.diff.toFixed(2)}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  tooltipEl.innerHTML = `
+    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/80">
+      <div class="font-extrabold text-sm text-white">${dist.name} <span class="text-[10px] font-bold text-amber-300">(Tokat · Demo)</span></div>
+      <span class="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${dist.votes.toLocaleString('tr-TR')} oy</span>
+    </div>
+    ${changeLine}
+    <div class="mt-2 space-y-0.5">${top4Html}</div>
+    <div class="mt-1.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400">
+      Tıklayarak ilçe detay tablosunu açın
+    </div>
+  `;
+
+  tooltipEl.classList.remove('hidden');
+  moveMapTooltip(event);
 }

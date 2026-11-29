@@ -139,43 +139,43 @@ function sampleDirichletFromPct(pctObj, uncertaintyLevel, rng, includeZeroAtMax 
  *   oranında (`rowTotalsByProv[prov.id]`) tutar, seçmen ağırlıklı ulusal toplamları ise grup içi
  *   parti hedeflerine yakınsatır (2. Aşama / Grup İçi).
  */
-function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv = null, maxIter = 45, tol = 1e-3) {
-  const totalVoters = PROVINCES.reduce((acc, pr) => acc + pr.votes, 0);
+function applyIPFMatrixForRegions(regionMatrix, regionsList, keys, targetPct, rowTotalsByRegion = null, maxIter = 45, tol = 1e-3) {
+  const totalVoters = regionsList.reduce((acc, rg) => acc + rg.votes, 0);
 
   // Satır hedefleri (mutlak seçmen oyu)
-  const rowTargetAbs = PROVINCES.map((pr) => {
-    const rowPct = rowTotalsByProv ? Math.max(0, Number(rowTotalsByProv[pr.id]) || 0) : 100;
-    return (rowPct / 100) * pr.votes;
+  const rowTargetAbs = regionsList.map((rg) => {
+    const rowPct = rowTotalsByRegion ? Math.max(0, Number(rowTotalsByRegion[rg.id]) || 0) : 100;
+    return (rowPct / 100) * rg.votes;
   });
   const totalRowAbs = rowTargetAbs.reduce((acc, v) => acc + v, 0);
 
   // Sütun hedefleri (mutlak seçmen oyu — satır toplamıyla tam uyumlu ölçeklenir)
-  const rawTargetPctSum = keys.reduce((acc, k) => acc + Math.max(0, Number(targetNationalPct[k]) || 0), 0);
+  const rawTargetPctSum = keys.reduce((acc, k) => acc + Math.max(0, Number(targetPct[k]) || 0), 0);
   if (totalRowAbs <= 1e-9 || rawTargetPctSum <= 1e-9) {
     const empty = {};
-    for (const pr of PROVINCES) {
-      empty[pr.id] = {};
-      for (const k of keys) empty[pr.id][k] = 0;
+    for (const rg of regionsList) {
+      empty[rg.id] = {};
+      for (const k of keys) empty[rg.id][k] = 0;
     }
     return { result: empty, iterations: 0, maxErrPct: 0 };
   }
 
   const targetAbs = {};
   for (const k of keys) {
-    const share = Math.max(0, Number(targetNationalPct[k]) || 0) / rawTargetPctSum;
+    const share = Math.max(0, Number(targetPct[k]) || 0) / rawTargetPctSum;
     targetAbs[k] = totalRowAbs * share;
   }
 
-  // Mutlak oy matrisi (il × anahtar)
-  const mat = PROVINCES.map((pr, i) => {
+  // Mutlak oy matrisi (bölge × anahtar)
+  const mat = regionsList.map((rg, i) => {
     const row = {};
-    const pcts = provinceMatrix[pr.id] || {};
+    const pcts = regionMatrix[rg.id] || {};
     const rowGoal = rowTargetAbs[i];
     for (const k of keys) {
       if (targetAbs[k] <= 1e-9 || rowGoal <= 1e-9) {
         row[k] = 0;
       } else {
-        row[k] = Math.max(1e-7, ((pcts[k] || 0) / 100) * pr.votes);
+        row[k] = Math.max(1e-7, ((pcts[k] || 0) / 100) * rg.votes);
       }
     }
     return row;
@@ -187,22 +187,22 @@ function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv
   for (let it = 1; it <= maxIter; it++) {
     iterations = it;
 
-    // 1) Sütun (Ulusal Toplam) Ölçekleme
+    // 1) Sütun (Üst Birim Toplamı: Ulusal veya İl) Ölçekleme
     const colSums = Object.fromEntries(keys.map((k) => [k, 0]));
-    for (let i = 0; i < PROVINCES.length; i++) {
+    for (let i = 0; i < regionsList.length; i++) {
       for (const k of keys) colSums[k] += mat[i][k];
     }
     for (const k of keys) {
       if (targetAbs[k] <= 1e-9) {
-        for (let i = 0; i < PROVINCES.length; i++) mat[i][k] = 0;
+        for (let i = 0; i < regionsList.length; i++) mat[i][k] = 0;
       } else {
         const factor = colSums[k] > 1e-9 ? targetAbs[k] / colSums[k] : 0;
-        for (let i = 0; i < PROVINCES.length; i++) mat[i][k] *= factor;
+        for (let i = 0; i < regionsList.length; i++) mat[i][k] *= factor;
       }
     }
 
-    // 2) Satır (İl veya İl-Grup Toplamı) Ölçekleme
-    for (let i = 0; i < PROVINCES.length; i++) {
+    // 2) Satır (Bölge veya Bölge-Grup Toplamı) Ölçekleme
+    for (let i = 0; i < regionsList.length; i++) {
       const goal = rowTargetAbs[i];
       if (goal <= 1e-9) {
         for (const k of keys) mat[i][k] = 0;
@@ -214,11 +214,11 @@ function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv
       for (const k of keys) mat[i][k] *= factor;
     }
 
-    // Yakınsama hatasını ölç (ulusal yüzde puan)
+    // Yakınsama hatasını ölç (yüzde puan)
     maxErrPct = 0;
     for (const k of keys) {
       let cSum = 0;
-      for (let i = 0; i < PROVINCES.length; i++) cSum += mat[i][k];
+      for (let i = 0; i < regionsList.length; i++) cSum += mat[i][k];
       const err = Math.abs(((cSum - targetAbs[k]) / totalVoters) * 100);
       if (err > maxErrPct) maxErrPct = err;
     }
@@ -227,14 +227,18 @@ function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv
 
   // Yüzdeye geri dönüştür
   const result = {};
-  for (let i = 0; i < PROVINCES.length; i++) {
-    const pr = PROVINCES[i];
-    result[pr.id] = {};
+  for (let i = 0; i < regionsList.length; i++) {
+    const rg = regionsList[i];
+    result[rg.id] = {};
     for (const k of keys) {
-      result[pr.id][k] = (mat[i][k] / pr.votes) * 100;
+      result[rg.id][k] = (mat[i][k] / rg.votes) * 100;
     }
   }
   return { result, iterations, maxErrPct };
+}
+
+function applyIPFMatrix(provinceMatrix, keys, targetNationalPct, rowTotalsByProv = null, maxIter = 45, tol = 1e-3) {
+  return applyIPFMatrixForRegions(provinceMatrix, PROVINCES, keys, targetNationalPct, rowTotalsByProv, maxIter, tol);
 }
 
 /**

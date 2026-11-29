@@ -129,8 +129,10 @@ function updateUncertaintyUI() {
 
   document.getElementById('uncertaintyNationalSlider').value = state.uncertaintyNational;
   document.getElementById('uncertaintyProvinceSlider').value = state.uncertaintyProvince;
+  document.getElementById('uncertaintyDistrictSlider').value = state.uncertaintyDistrict;
   document.getElementById('uncertaintyNationalLabel').textContent = formatUncertaintyLabel(state.uncertaintyNational);
   document.getElementById('uncertaintyProvinceLabel').textContent = formatUncertaintyLabel(state.uncertaintyProvince);
+  document.getElementById('uncertaintyDistrictLabel').textContent = formatUncertaintyLabel(state.uncertaintyDistrict);
   document.getElementById('ipfToggle').checked = state.ipfEnabled;
 
   const bar = document.getElementById('uncertaintyStatsBar');
@@ -1250,6 +1252,176 @@ function renderTableBody() {
     tr.addEventListener('click', () => {
       selectProvince(Number(tr.getAttribute('data-table-prov')));
       document.getElementById('detailProvinceTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+}
+
+
+/*************************************************************************
+ * 12B. TOKAT İLÇE HARİTASI VE VERİLERİ PANELİ (DEMO)
+ *      Yalnızca haritada / tabloda Tokat (60) seçildiğinde görünür.
+ *************************************************************************/
+function renderDistrictDemoPanel() {
+  const card = document.getElementById('tokatDistrictDemoCard');
+  const sim = state.sim;
+  if (!card || !sim) return;
+
+  const distSim = sim.districtDemos ? sim.districtDemos[state.selectedProvinceId] : null;
+  if (!distSim) {
+    card.classList.add('hidden');
+    return;
+  }
+
+  card.classList.remove('hidden');
+
+  if (!distSim.districtResults[state.selectedDistrictId]) {
+    state.selectedDistrictId = distSim.defaultDistrictId || distSim.districts[0].id;
+  }
+
+  // Harita mod butonları ve etiket checkbox senkronizasyonu
+  document.querySelectorAll('.district-map-mode-btn').forEach((btn) => {
+    const active = btn.getAttribute('data-district-map-mode') === state.districtMapMode;
+    btn.className = active
+      ? 'district-map-mode-btn px-2 py-1 rounded-md font-bold bg-slate-900 text-white transition'
+      : 'district-map-mode-btn px-2 py-1 rounded-md font-semibold text-slate-600 hover:bg-slate-200/70 transition';
+  });
+  const lblToggle = document.getElementById('showDistrictLabelsToggle');
+  if (lblToggle) lblToggle.checked = state.showDistrictLabels;
+
+  // Özet istatistik şeridi (El değiştiren ilçe, ilçe birincilikleri, il uyumlama IPF)
+  const ipfDesc = distSim.hasMultiMemberVoteGroup
+    ? `2 Aşamalı IPF: ${distSim.ipfStage1Iterations}+${distSim.ipfStage2Iterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`
+    : `İl Uyumlama (IPF): ${distSim.ipfIterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`;
+
+  const winnersHtml = PARTIES.filter((p) => (distSim.districtWinnersCount[p.id] || 0) > 0)
+    .sort((a, b) => distSim.districtWinnersCount[b.id] - distSim.districtWinnersCount[a.id])
+    .map(
+      (p) => `
+        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 font-bold text-slate-800">
+          <span class="w-2 h-2 rounded-full" style="background:${p.color}"></span>
+          <span>${p.short}: ${distSim.districtWinnersCount[p.id]}</span>
+        </span>
+      `
+    )
+    .join('');
+
+  document.getElementById('districtDemoStatsBar').innerHTML = `
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="font-bold text-amber-950">İlçe Birincilikleri:</span>
+      ${winnersHtml}
+      <span class="text-amber-300">|</span>
+      <span>El Değiştiren: <strong>${distSim.flippedDistricts.length} / ${distSim.districts.length}</strong></span>
+    </div>
+    <span class="font-semibold text-amber-900">${ipfDesc}</span>
+  `;
+
+  // Tokat 12 ilçe SVG haritasını çiz/güncelle
+  renderDistrictMap(distSim);
+
+  // Seçili ilçe detay kutusu
+  const selRes = distSim.districtResults[state.selectedDistrictId];
+  const selDist = selRes.district;
+  const top1 = selRes.ranked[0];
+  const top2 = selRes.ranked[1];
+  const p1 = PARTY_MAP[top1.id];
+  const p2 = PARTY_MAP[top2.id];
+
+  document.getElementById('selectedDistrictTitle').textContent = `${selDist.name} İlçesi`;
+  document.getElementById('selectedDistrictMeta').textContent =
+    `~${selDist.votes.toLocaleString('tr-TR')} geçerli oy · 1. ${p1.short} (%${top1.val.toFixed(2)}) · Fark: +${(top1.val - top2.val).toFixed(2)} puan (${p2.short})`;
+
+  const selBadge = document.getElementById('selectedDistrictBadge');
+  if (selRes.flipped) {
+    selBadge.innerHTML = `<span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px]">El Değiştirdi: ${PARTY_MAP[selRes.baseWinnerId].short} → ${p1.short}</span>`;
+  } else {
+    selBadge.innerHTML = `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 font-bold text-[10px]">1. Parti: ${p1.short}</span>`;
+  }
+
+  document.getElementById('selectedDistrictTableBody').innerHTML = selRes.ranked
+    .map((item) => {
+      const p = PARTY_MAP[item.id];
+      const sign = item.diff > 0.005 ? '+' : '';
+      const cls =
+        item.diff > 0.005 ? 'text-emerald-600' : item.diff < -0.005 ? 'text-rose-600' : 'text-slate-400';
+      return `
+        <tr class="hover:bg-slate-50/80">
+          <td class="py-1 pr-2 font-bold text-slate-800 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${p.color}"></span>
+            <span>${p.short}</span>
+          </td>
+          <td class="py-1 px-1.5 text-right text-slate-500">%${item.base.toFixed(2)}</td>
+          <td class="py-1 px-1.5 text-right font-bold text-slate-900">%${item.val.toFixed(2)}</td>
+          <td class="py-1 pl-1.5 text-right font-semibold ${cls}">${sign}${item.diff.toFixed(2)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  // 12 ilçe karşılaştırma tablosu + İl Uyumlama doğrulama satırı
+  const tbody = document.getElementById('tokatDistrictsTableBody');
+  const sortedDistricts = distSim.districts.slice().sort((a, b) => b.votes - a.votes);
+  const rowsHtml = sortedDistricts
+    .map((dist) => {
+      const r = distSim.districtResults[dist.id];
+      const winP = PARTY_MAP[r.winnerId];
+      const isSelected = dist.id === state.selectedDistrictId;
+      return `
+        <tr
+          data-dist-row="${dist.id}"
+          class="cursor-pointer transition ${isSelected ? 'bg-amber-50/90 font-semibold' : 'hover:bg-slate-50'}"
+        >
+          <td class="py-1.5 px-2.5 whitespace-nowrap">
+            <span class="font-bold text-slate-900">${dist.name}</span>
+            ${r.flipped ? '<span class="ml-1 text-[9px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold">Değişti</span>' : ''}
+          </td>
+          <td class="py-1.5 px-2 text-right text-slate-500">${dist.votes.toLocaleString('tr-TR')}</td>
+          <td class="py-1.5 px-2 whitespace-nowrap">
+            <span class="inline-flex items-center gap-1 font-bold text-slate-900">
+              <span class="w-2 h-2 rounded-full" style="background:${winP.color}"></span>
+              ${winP.short}
+            </span>
+          </td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.akp.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.chp.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.mhp.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.iyi.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.bbp.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.yrp.toFixed(1)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const chk = distSim.weightedProvinceCheck;
+  const pt = distSim.provTargetVotes;
+  const footerHtml = `
+    <tr class="bg-slate-100/90 font-bold text-slate-900 border-t-2 border-slate-300">
+      <td class="py-1.5 px-2.5">12 İlçe Ort. (IPF)</td>
+      <td class="py-1.5 px-2 text-right">${distSim.totalVotes.toLocaleString('tr-TR')}</td>
+      <td class="py-1.5 px-2 text-[10px] text-emerald-700">İl Uyumlu ✓</td>
+      <td class="py-1.5 px-2 text-right">${chk.akp.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.chp.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.mhp.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.iyi.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.bbp.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.yrp.toFixed(2)}</td>
+    </tr>
+    <tr class="bg-amber-50/50 text-[10.5px] font-semibold text-amber-950">
+      <td class="py-1 px-2.5" colspan="3">Tokat İl Hedefi (Referans)</td>
+      <td class="py-1 px-2 text-right">${pt.akp.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.chp.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.mhp.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.iyi.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.bbp.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.yrp.toFixed(2)}</td>
+    </tr>
+  `;
+
+  tbody.innerHTML = rowsHtml + footerHtml;
+
+  tbody.querySelectorAll('[data-dist-row]').forEach((tr) => {
+    tr.addEventListener('click', () => {
+      selectDistrict(tr.getAttribute('data-dist-row'));
     });
   });
 }

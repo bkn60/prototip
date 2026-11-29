@@ -25,9 +25,15 @@ function selectProvince(provId) {
   if (!PROVINCE_MAP[provId]) return;
   state.selectedProvinceId = provId;
   updateMapVisuals();
+  renderDistrictDemoPanel();
   renderProvinceDetail();
   renderMilliBakiyeInspector();
   renderTableBody();
+}
+
+function selectDistrict(distId) {
+  state.selectedDistrictId = distId;
+  renderDistrictDemoPanel();
 }
 
 function normalizeTargetVotes() {
@@ -48,6 +54,7 @@ function applyPreset(presetName) {
     state.targetVotes = { ...PRESETS.base2023 };
     state.uncertaintyNational = 0;
     state.uncertaintyProvince = 0;
+    state.uncertaintyDistrict = 0;
     state.ipfEnabled = true;
     state.alliances = [];
     state.voteGroups = [];
@@ -62,10 +69,11 @@ function applyPreset(presetName) {
 function rerollScenario() {
   state.simSeed = (Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0;
   state.drawCount += 1;
-  if (state.uncertaintyNational === 0 && state.uncertaintyProvince === 0) {
+  if (state.uncertaintyNational === 0 && state.uncertaintyProvince === 0 && state.uncertaintyDistrict === 0) {
     state.uncertaintyNational = 15;
     state.uncertaintyProvince = 20;
-    showToast('Örneklem çekmek için varsayılan belirsizlik (15/100 ulusal · 20/100 il) açıldı.');
+    state.uncertaintyDistrict = 20;
+    showToast('Örneklem çekmek için varsayılan belirsizlik (15 ulusal · 20 il · 20 ilçe) açıldı.');
   }
   recomputeAndRender();
 }
@@ -81,6 +89,7 @@ function recomputeAndRender(activeInputPartyId = null) {
   updatePartyControlsUI(activeInputPartyId);
   renderSummaryCards();
   updateMapVisuals();
+  renderDistrictDemoPanel();
   renderProvinceDetail();
   renderTableBody();
 }
@@ -131,6 +140,10 @@ function bindAllEvents() {
     state.uncertaintyProvince = Number(e.target.value) || 0;
     recomputeAndRender();
   });
+  document.getElementById('uncertaintyDistrictSlider').addEventListener('input', (e) => {
+    state.uncertaintyDistrict = Number(e.target.value) || 0;
+    recomputeAndRender();
+  });
   document.getElementById('ipfToggle').addEventListener('change', (e) => {
     state.ipfEnabled = e.target.checked;
     recomputeAndRender();
@@ -139,8 +152,24 @@ function bindAllEvents() {
   document.getElementById('resetUncertaintyBtn').addEventListener('click', () => {
     state.uncertaintyNational = 0;
     state.uncertaintyProvince = 0;
+    state.uncertaintyDistrict = 0;
     recomputeAndRender();
   });
+
+  // Demo Tokat ilçe haritası kontrolleri
+  document.querySelectorAll('.district-map-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.districtMapMode = btn.getAttribute('data-district-map-mode');
+      renderDistrictDemoPanel();
+    });
+  });
+  const distLblToggle = document.getElementById('showDistrictLabelsToggle');
+  if (distLblToggle) {
+    distLblToggle.addEventListener('change', (e) => {
+      state.showDistrictLabels = e.target.checked;
+      renderDistrictDemoPanel();
+    });
+  }
 
   // Oy dağıtım grupları olayları
   document.getElementById('voteGroupPresetBtn').addEventListener('click', applyVoteGroupPresetBlocks);
