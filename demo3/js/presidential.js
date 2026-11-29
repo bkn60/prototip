@@ -565,7 +565,8 @@ function runPresidentialSimulation(sim) {
     }
   }
 
-  return {
+  const presResult = {
+    isRunoff: false,
     candidates,
     candIds,
     candById,
@@ -595,4 +596,309 @@ function runPresidentialSimulation(sim) {
     },
     elapsedMs: performance.now() - t0,
   };
+  presResult.runoff = computePresidentialRunoff(presResult);
+  return presResult;
+}
+
+
+/*************************************************************************
+ * 6D. CUMHURBAŞKANLIĞI 2. TUR HESAPLAMA MOTORU (DÜZ ORANSAL DAĞITIM)
+ * - İlk turdaki 1. ve 2. adayı kapsar (1. turda %50 geçilse dahi hesaplanır)
+ * - Parti oylarını değil, ilk turdaki aday oylarını düz oransal olarak
+ *   ilk iki adaya dağıtır (Ülke, 81 İl ve 973 İlçe bazında)
+ *************************************************************************/
+function getRunoffCanonicalPair(idA, idB) {
+  const sorted = [String(idA), String(idB)].sort();
+  return {
+    pairKey: `${sorted[0]}__${sorted[1]}`,
+    firstId: sorted[0],
+    secondId: sorted[1],
+  };
+}
+
+function getRunoffShareToFinalistA(candId, finalistAId, finalistBId) {
+  const { pairKey, firstId } = getRunoffCanonicalPair(finalistAId, finalistBId);
+  const store = state.presRunoffShares?.[pairKey];
+  let pctToFirst;
+  if (store && store[candId] !== undefined && Number.isFinite(Number(store[candId]))) {
+    pctToFirst = Math.max(0, Math.min(100, Number(store[candId])));
+  } else if (candId === firstId) {
+    pctToFirst = 100;
+  } else if (candId === finalistAId || candId === finalistBId) {
+    pctToFirst = 0;
+  } else {
+    pctToFirst = 50;
+  }
+  return finalistAId === firstId ? pctToFirst : 100 - pctToFirst;
+}
+
+function computePresidentialRunoff(presSim) {
+  if (!presSim || !presSim.nationalRanked || presSim.nationalRanked.length < 2) {
+    return null;
+  }
+
+  const top1 = presSim.nationalRanked[0];
+  const top2 = presSim.nationalRanked[1];
+  const candA = top1.cand;
+  const candB = top2.cand;
+  const idA = candA.id;
+  const idB = candB.id;
+  const { pairKey } = getRunoffCanonicalPair(idA, idB);
+
+  const finalists = [candA, candB];
+  const candIds = [idA, idB];
+  const candById = { [idA]: candA, [idB]: candB };
+
+  // İlk turdaki her aday için 2. tura düz oransal aktarım yüzdeleri
+  const shareToA = {};
+  const shareToB = {};
+  const transfersList = [];
+  let natRawA = 0;
+  let natRawB = 0;
+
+  for (const item of presSim.nationalRanked) {
+    const cid = item.id;
+    const sA = getRunoffShareToFinalistA(cid, idA, idB);
+    const sB = 100 - sA;
+    shareToA[cid] = sA;
+    shareToB[cid] = sB;
+
+    const r1Pct = item.pct || 0;
+    const ptsToA = r1Pct * (sA / 100);
+    const ptsToB = r1Pct * (sB / 100);
+    natRawA += ptsToA;
+    natRawB += ptsToB;
+
+    transfersList.push({
+      id: cid,
+      cand: item.cand,
+      r1Pct,
+      isFinalist: cid === idA || cid === idB,
+      finalistSlot: cid === idA ? 1 : cid === idB ? 2 : 0,
+      shareA: sA,
+      shareB: sB,
+      ptsToA,
+      ptsToB,
+    });
+  }
+
+  const natSum = natRawA + natRawB;
+  const natA = natSum > 1e-9 ? (natRawA / natSum) * 100 : 50;
+  const natB = 100 - natA;
+  const nationalTargets = { [idA]: natA, [idB]: natB };
+
+  // 81 İl 2. Tur sonuçları (düz oransal dağıtım)
+  const provinceResults = {};
+  const provinceWinnersCount = { [idA]: 0, [idB]: 0 };
+  let wSumA = 0;
+  let wSumB = 0;
+  let totalValidVotes = 0;
+
+  for (const prov of PROVINCES) {
+    const r1Prov = presSim.provinceResults[prov.id];
+    if (!r1Prov) continue;
+    let rawA = 0;
+    let rawB = 0;
+    const provTransfers = [];
+    for (const item of presSim.nationalRanked) {
+      const cid = item.id;
+      const v = r1Prov.simVotes[cid] || 0;
+      const pA = v * (shareToA[cid] / 100);
+      const pB = v * (shareToB[cid] / 100);
+      rawA += pA;
+      rawB += pB;
+      provTransfers.push({
+        id: cid,
+        cand: item.cand,
+        r1Val: v,
+        shareA: shareToA[cid],
+        shareB: shareToB[cid],
+        ptsToA: pA,
+        ptsToB: pB,
+        isFinalist: cid === idA || cid === idB,
+      });
+    }
+    const pSum = rawA + rawB;
+    const valA = pSum > 1e-9 ? (rawA / pSum) * 100 : 50;
+    const valB = 100 - valA;
+    const simVotes = { [idA]: valA, [idB]: valB };
+
+    totalValidVotes += prov.votes;
+    wSumA += (valA / 100) * prov.votes;
+    wSumB += (valB / 100) * prov.votes;
+
+    const ranked = [
+      { id: idA, val: valA, rawVal: valA, natVal: natA, diffNat: valA - natA },
+      { id: idB, val: valB, rawVal: valB, natVal: natB, diffNat: valB - natB },
+    ].sort((a, b) => b.val - a.val);
+
+    const winnerId = ranked[0].id;
+    provinceWinnersCount[winnerId] = (provinceWinnersCount[winnerId] || 0) + 1;
+
+    provinceResults[prov.id] = {
+      province: prov,
+      simVotes,
+      rawVotes: simVotes,
+      ranked,
+      winnerId,
+      runoffTransfers: provTransfers,
+    };
+  }
+
+  const weightedNational = {
+    [idA]: totalValidVotes > 0 ? (wSumA / totalValidVotes) * 100 : natA,
+    [idB]: totalValidVotes > 0 ? (wSumB / totalValidVotes) * 100 : natB,
+  };
+
+  // 973 İlçe 2. Tur sonuçları (düz oransal dağıtım)
+  const districtDemos = {};
+  const nationalDistWinners = { [idA]: 0, [idB]: 0 };
+  let totalDistrictsCount = 0;
+
+  if (presSim.districtDemos) {
+    for (const pk of Object.keys(presSim.districtDemos)) {
+      const pid = Number(pk);
+      const r1DistSim = presSim.districtDemos[pid];
+      const provR2Votes = provinceResults[pid]?.simVotes;
+      if (!r1DistSim || !provR2Votes) continue;
+
+      const distResults = {};
+      const distWinnersCount = { [idA]: 0, [idB]: 0 };
+      let dSumA = 0;
+      let dSumB = 0;
+      let provDistVotesTotal = 0;
+
+      for (const dist of r1DistSim.districts || []) {
+        const r1Dist = r1DistSim.districtResults[dist.id];
+        if (!r1Dist) continue;
+        let rawA = 0;
+        let rawB = 0;
+        for (const item of presSim.nationalRanked) {
+          const cid = item.id;
+          const v = r1Dist.simVotes[cid] || 0;
+          rawA += v * (shareToA[cid] / 100);
+          rawB += v * (shareToB[cid] / 100);
+        }
+        const dSum = rawA + rawB;
+        const valA = dSum > 1e-9 ? (rawA / dSum) * 100 : 50;
+        const valB = 100 - valA;
+        const simVotes = { [idA]: valA, [idB]: valB };
+
+        provDistVotesTotal += dist.votes;
+        dSumA += (valA / 100) * dist.votes;
+        dSumB += (valB / 100) * dist.votes;
+
+        const ranked = [
+          { id: idA, val: valA, rawVal: valA, provVal: provR2Votes[idA], diffProv: valA - provR2Votes[idA] },
+          { id: idB, val: valB, rawVal: valB, provVal: provR2Votes[idB], diffProv: valB - provR2Votes[idB] },
+        ].sort((a, b) => b.val - a.val);
+
+        const winId = ranked[0].id;
+        distWinnersCount[winId] = (distWinnersCount[winId] || 0) + 1;
+        nationalDistWinners[winId] = (nationalDistWinners[winId] || 0) + 1;
+        totalDistrictsCount += 1;
+
+        distResults[dist.id] = {
+          district: dist,
+          simVotes,
+          rawVotes: simVotes,
+          ranked,
+          winnerId: winId,
+        };
+      }
+
+      const weightedProvinceCheck = {
+        [idA]: provDistVotesTotal > 0 ? (dSumA / provDistVotesTotal) * 100 : provR2Votes[idA],
+        [idB]: provDistVotesTotal > 0 ? (dSumB / provDistVotesTotal) * 100 : provR2Votes[idB],
+      };
+
+      districtDemos[pid] = {
+        provId: pid,
+        provName: r1DistSim.provName,
+        isPlaceholder: r1DistSim.isPlaceholder,
+        viewBox: r1DistSim.viewBox,
+        defaultDistrictId: r1DistSim.defaultDistrictId,
+        districts: r1DistSim.districts,
+        districtResults: distResults,
+        districtWinnersCount: distWinnersCount,
+        totalVotes: provDistVotesTotal,
+        weightedProvinceCheck,
+        provTargetVotes: provR2Votes,
+        districtUncertainty: r1DistSim.districtUncertainty || 0,
+        ipfIterations: 0,
+        ipfMaxErrPct: 0,
+        isRunoff: true,
+      };
+    }
+  }
+
+  const finalistEntryA = {
+    id: idA,
+    cand: candA,
+    pct: weightedNational[idA],
+    targetPct: natA,
+    r1Pct: top1.pct,
+    gain: weightedNational[idA] - top1.pct,
+    provinceWins: provinceWinnersCount[idA] || 0,
+    districtWins: nationalDistWinners[idA] || 0,
+  };
+  const finalistEntryB = {
+    id: idB,
+    cand: candB,
+    pct: weightedNational[idB],
+    targetPct: natB,
+    r1Pct: top2.pct,
+    gain: weightedNational[idB] - top2.pct,
+    provinceWins: provinceWinnersCount[idB] || 0,
+    districtWins: nationalDistWinners[idB] || 0,
+  };
+
+  const nationalRanked = [finalistEntryA, finalistEntryB].sort((a, b) => b.pct - a.pct);
+  const r2Winner = nationalRanked[0];
+  const r2RunnerUp = nationalRanked[1];
+  const wonInFirstRound = Boolean(presSim.firstRoundWinner);
+  const decidedRound = wonInFirstRound ? 1 : 2;
+  const overallWinner = wonInFirstRound ? presSim.firstRoundWinner : r2Winner;
+
+  return {
+    isRunoff: true,
+    pairKey,
+    finalistA: finalistEntryA,
+    finalistB: finalistEntryB,
+    candidates: finalists,
+    candIds,
+    candById,
+    shareToA,
+    shareToB,
+    transfersList,
+    nationalTargets,
+    weightedNational,
+    nationalRanked,
+    top1: r2Winner,
+    top2: r2RunnerUp,
+    winner: r2Winner,
+    runnerUp: r2RunnerUp,
+    firstRoundWinner: presSim.firstRoundWinner,
+    wonInFirstRound,
+    decidedRound,
+    overallWinner,
+    totalValidVotes,
+    provinceResults,
+    provinceWinnersCount,
+    districtDemos,
+    districtSummary: {
+      totalDistricts: totalDistrictsCount,
+      winnersCount: nationalDistWinners,
+      realDataProvinces: presSim.districtSummary?.realDataProvinces || 2,
+      placeholderProvinces: presSim.districtSummary?.placeholderProvinces || 79,
+    },
+  };
+}
+
+function getActivePresData() {
+  if (!state.presSim) return null;
+  if (state.presRoundView === 2 && state.presSim.runoff) {
+    return state.presSim.runoff;
+  }
+  return state.presSim;
 }

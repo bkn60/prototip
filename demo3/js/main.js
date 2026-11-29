@@ -395,6 +395,7 @@ function setPresidentialCandidateColor(candId, hexColor, finalize = false) {
 
   // Renk seçici penceresini kapatmadan tüm görselleri canlı güncelle
   renderPresidentialTopCard();
+  renderPresidentialRunoffPanel();
   renderMainMapPresLegend();
   updateMapVisuals();
   renderDistrictDemoPanel();
@@ -480,7 +481,7 @@ function setMainPresMapMode(mode) {
 }
 
 function setMainPresMapCand(candId) {
-  if (!state.presSim?.candById?.[candId]) return;
+  if (!getActivePresData()?.candById?.[candId]) return;
   state.presMapCandId = candId;
   state.presMapMode = 'candidate';
   renderSummaryCards();
@@ -495,14 +496,14 @@ function setDistPresMapMode(mode) {
 }
 
 function setDistPresMapCand(candId) {
-  if (!state.presSim?.candById?.[candId]) return;
+  if (!getActivePresData()?.candById?.[candId]) return;
   state.presDistMapCandId = candId;
   state.presDistMapMode = 'candidate';
   renderDistrictDemoPanel();
 }
 
 function focusPresCandOnMaps(candId) {
-  const cand = state.presSim?.candById?.[candId];
+  const cand = getActivePresData()?.candById?.[candId] || state.presSim?.candById?.[candId];
   if (!cand) return;
   const already =
     state.presMapMode === 'candidate' &&
@@ -530,6 +531,101 @@ function focusPresCandOnMaps(candId) {
   renderDistrictDemoPanel();
   renderProvinceDetail();
   showToast(`CB haritalarında ${cand.name} oy dağılımı gösteriliyor.`);
+}
+
+function setPresRoundView(roundNum) {
+  const r = Number(roundNum) === 2 ? 2 : 1;
+  if (state.presRoundView === r) return;
+  state.presRoundView = r;
+  const activeData = getActivePresData();
+  if (activeData && !activeData.candById[state.presMapCandId]) {
+    state.presMapCandId = activeData.candIds[0];
+  }
+  if (activeData && !activeData.candById[state.presDistMapCandId]) {
+    state.presDistMapCandId = activeData.candIds[0];
+  }
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  renderTableBody();
+  showToast(r === 2 ? 'Haritalar ve tablolar 2. Tur görünümüne geçti.' : 'Haritalar ve tablolar 1. Tur görünümüne döndü.');
+}
+
+function setPresRunoffShare(candId, shareToFinalistA, activeInputKind = null) {
+  const presSim = state.presSim;
+  const runoff = presSim?.runoff;
+  if (!runoff) return;
+  const idA = runoff.finalistA.id;
+  const idB = runoff.finalistB.id;
+  const { pairKey, firstId } = getRunoffCanonicalPair(idA, idB);
+
+  const clampedA = Math.max(0, Math.min(100, Number(shareToFinalistA) || 0));
+  const canonicalFirstShare = idA === firstId ? clampedA : 100 - clampedA;
+
+  if (!state.presRunoffShares[pairKey]) state.presRunoffShares[pairKey] = {};
+  state.presRunoffShares[pairKey][candId] = canonicalFirstShare;
+
+  presSim.runoff = computePresidentialRunoff(presSim);
+  renderPresidentialTopCard();
+  renderPresidentialRunoffPanel(candId, activeInputKind);
+
+  if (state.presRoundView === 2) {
+    renderMainMapPresLegend();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    renderTableBody();
+  }
+}
+
+function applyPresRunoffQuickSplit(eliminatedShareToA) {
+  const presSim = state.presSim;
+  const runoff = presSim?.runoff;
+  if (!runoff) return;
+  const idA = runoff.finalistA.id;
+  const idB = runoff.finalistB.id;
+  const { pairKey, firstId } = getRunoffCanonicalPair(idA, idB);
+
+  const clamped = Math.max(0, Math.min(100, Number(eliminatedShareToA) || 50));
+  const canonElim = idA === firstId ? clamped : 100 - clamped;
+  const store = {};
+  for (const item of presSim.nationalRanked) {
+    if (item.id === firstId) store[item.id] = 100;
+    else if (item.id === idA || item.id === idB) store[item.id] = 0;
+    else store[item.id] = canonElim;
+  }
+  state.presRunoffShares[pairKey] = store;
+
+  presSim.runoff = computePresidentialRunoff(presSim);
+  renderPresidentialTopCard();
+  renderPresidentialRunoffPanel();
+  if (state.presRoundView === 2) {
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    renderTableBody();
+  }
+  showToast(`Elenen aday oyları %${clamped} / %${100 - clamped} olarak ayarlandı.`);
+}
+
+function resetPresRunoffShares() {
+  const presSim = state.presSim;
+  const runoff = presSim?.runoff;
+  if (!runoff) return;
+  delete state.presRunoffShares[runoff.pairKey];
+  presSim.runoff = computePresidentialRunoff(presSim);
+  renderPresidentialTopCard();
+  renderPresidentialRunoffPanel();
+  if (state.presRoundView === 2) {
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    renderTableBody();
+  }
+  showToast('2. tur oy dağıtımı varsayılana (finalistler %100, elenenler 50/50) sıfırlandı.');
 }
 
 function setShowProvinceDistrictPanel(visible, scrollIntoView = false) {
@@ -1225,6 +1321,64 @@ function bindAllEvents() {
     distPresLeg.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-dist-pres-pick]');
       if (btn) setDistPresMapCand(btn.getAttribute('data-dist-pres-pick'));
+    });
+  }
+
+  // CB 1. Tur <-> 2. Tur görünüm geçiş butonları
+  document.querySelectorAll('.pres-round-view-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPresRoundView(Number(btn.getAttribute('data-pres-round-view')));
+    });
+  });
+
+  const toggleRunoffMapBtn = document.getElementById('toggleRunoffMapBtn');
+  if (toggleRunoffMapBtn) {
+    toggleRunoffMapBtn.addEventListener('click', () => {
+      setPresRoundView(state.presRoundView === 2 ? 1 : 2);
+    });
+  }
+
+  const toggleRunoffBodyBtn = document.getElementById('togglePresRunoffBodyBtn');
+  if (toggleRunoffBodyBtn) {
+    toggleRunoffBodyBtn.addEventListener('click', () => {
+      state.presRunoffOpen = !state.presRunoffOpen;
+      renderPresidentialRunoffPanel();
+    });
+  }
+
+  document.querySelectorAll('[data-runoff-quick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyPresRunoffQuickSplit(Number(btn.getAttribute('data-runoff-quick')));
+    });
+  });
+
+  const resetRunoffBtn = document.getElementById('resetRunoffSharesBtn');
+  if (resetRunoffBtn) {
+    resetRunoffBtn.addEventListener('click', resetPresRunoffShares);
+  }
+
+  const runoffListEl = document.getElementById('presRunoffTransfersContainer');
+  if (runoffListEl) {
+    runoffListEl.addEventListener('input', (e) => {
+      const sl = e.target.closest('[data-runoff-slider]');
+      if (sl) {
+        const cid = sl.getAttribute('data-runoff-slider');
+        const shareB = Number(sl.value) || 0;
+        setPresRunoffShare(cid, 100 - shareB, 'slider');
+        return;
+      }
+      const inpA = e.target.closest('[data-runoff-input-a]');
+      if (inpA) {
+        const cid = inpA.getAttribute('data-runoff-input-a');
+        setPresRunoffShare(cid, Number(inpA.value) || 0, 'a');
+        return;
+      }
+      const inpB = e.target.closest('[data-runoff-input-b]');
+      if (inpB) {
+        const cid = inpB.getAttribute('data-runoff-input-b');
+        const shareB = Math.max(0, Math.min(100, Number(inpB.value) || 0));
+        setPresRunoffShare(cid, 100 - shareB, 'b');
+      }
     });
   }
 }

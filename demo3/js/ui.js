@@ -994,12 +994,17 @@ function renderPresidentialTopCard() {
   const top1 = presSim.top1;
   const top2 = presSim.top2;
 
+  const runoff = presSim.runoff;
   const roundBadge = document.getElementById('presRoundStatusBadge');
   if (roundBadge) {
     if (presSim.firstRoundWinner) {
-      roundBadge.textContent = `1. Turda Kazandı: ${presSim.firstRoundWinner.cand.name} (%${presSim.firstRoundWinner.pct.toFixed(2)})`;
+      roundBadge.textContent = `🏆 1. Turda Kazandı: ${presSim.firstRoundWinner.cand.name} (%${presSim.firstRoundWinner.pct.toFixed(2)})`;
       roundBadge.className =
         'text-xs font-extrabold px-3 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-300 tabular-nums';
+    } else if (runoff && runoff.winner) {
+      roundBadge.textContent = `🏆 2. Turda Kazandı: ${runoff.winner.cand.name} (%${runoff.winner.pct.toFixed(2)}) · (1. Turda %50 Geçilemedi)`;
+      roundBadge.className =
+        'text-xs font-extrabold px-3 py-1 rounded-xl bg-indigo-50 text-indigo-950 border border-indigo-300 tabular-nums';
     } else if (top1 && top2) {
       roundBadge.textContent = `2. Tura Kaldı: ${top1.cand.name} (%${top1.pct.toFixed(1)}) vs ${top2.cand.name} (%${top2.pct.toFixed(1)})`;
       roundBadge.className =
@@ -1077,8 +1082,13 @@ function renderPresidentialTopCard() {
   const roundValEl = document.getElementById('kpiPresRoundValue');
   const roundSubEl = document.getElementById('kpiPresRoundSub');
   if (presSim.firstRoundWinner) {
-    roundValEl.innerHTML = `<span class="text-emerald-700">1. Turda Bitti</span>`;
-    roundSubEl.textContent = `%50 eşiğinin +${(top1.pct - 50).toFixed(2)} puan üzerinde`;
+    roundValEl.innerHTML = `<span class="text-emerald-700">1. Turda Kazandı</span>`;
+    roundSubEl.textContent = runoff?.winner
+      ? `Olası 2. Tur: ${runoff.winner.cand.name} (%${runoff.winner.pct.toFixed(1)})`
+      : `%50 eşiğinin +${(top1.pct - 50).toFixed(2)} puan üzerinde`;
+  } else if (runoff?.winner) {
+    roundValEl.innerHTML = `<span class="text-indigo-700">2. Turda Kazandı</span>`;
+    roundSubEl.textContent = `${runoff.winner.cand.name} (%${runoff.winner.pct.toFixed(2)}) · 1. turda %50 altı`;
   } else if (top1) {
     roundValEl.innerHTML = `<span class="text-amber-700">2. Tura Kaldı</span>`;
     roundSubEl.textContent = `%50'ye ${(50 - top1.pct).toFixed(2)} puan eksik`;
@@ -1105,6 +1115,273 @@ function renderPresidentialTopCard() {
       `
     )
     .join('');
+}
+
+function renderPresidentialRunoffPanel(activeCandId = null, activeInputKind = null) {
+  const sec = document.getElementById('presidentialRunoffSection');
+  const presSim = state.presSim;
+  const runoff = presSim?.runoff;
+  if (!sec) return;
+
+  if (state.electionView !== 'presidential' || !runoff) {
+    sec.classList.add('hidden');
+    return;
+  }
+
+  sec.classList.remove('hidden');
+
+  const fA = runoff.finalistA;
+  const fB = runoff.finalistB;
+  const wonR1 = runoff.wonInFirstRound;
+  const r2Win = runoff.winner;
+  const r2Gap = Math.abs(fA.pct - fB.pct);
+
+  // Başlık & Hangi Turda Kazanıldı Rozeti
+  const titleEl = document.getElementById('presRunoffTitle');
+  if (titleEl) {
+    titleEl.textContent = `🗳️ 2. Tur Paneli: ${fA.cand.name} vs ${fB.cand.name}`;
+  }
+
+  const decBadge = document.getElementById('presRunoffDecisionBadge');
+  if (decBadge) {
+    if (wonR1 && runoff.firstRoundWinner) {
+      decBadge.textContent = `🏆 1. Turda Kazandı: ${runoff.firstRoundWinner.cand.name} (%${runoff.firstRoundWinner.pct.toFixed(2)}) · Olası 2. Tur`;
+      decBadge.className =
+        'text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-300 tabular-nums';
+    } else {
+      decBadge.textContent = `🏆 2. Turda Kazandı: ${r2Win.cand.name} (%${r2Win.pct.toFixed(2)})`;
+      decBadge.className =
+        'text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-950 border border-indigo-300 tabular-nums';
+    }
+  }
+
+  // Haritada 2. Turu Göster butonu & Dağıtım paneli aç/kapa
+  const mapBtn = document.getElementById('toggleRunoffMapBtn');
+  if (mapBtn) {
+    if (state.presRoundView === 2) {
+      mapBtn.textContent = '🗺️ Haritada 2. Tur Aktif (1. Tura Dön)';
+      mapBtn.className =
+        'px-2.5 py-1 rounded-lg font-bold bg-slate-900 hover:bg-slate-800 text-white transition shadow-xs';
+    } else {
+      mapBtn.textContent = '🗺️ Haritada 2. Turu Göster';
+      mapBtn.className =
+        'px-2.5 py-1 rounded-lg font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs';
+    }
+  }
+
+  const bodyEl = document.getElementById('presRunoffBody');
+  const toggleBodyBtn = document.getElementById('togglePresRunoffBodyBtn');
+  if (bodyEl) bodyEl.classList.toggle('hidden', !state.presRunoffOpen);
+  if (toggleBodyBtn) {
+    toggleBodyBtn.textContent = state.presRunoffOpen ? '▲ Dağıtımı Gizle' : '▼ Dağıtımı Göster';
+  }
+
+  // 1. Turda %50 geçildiyse açıklayıcı üst bilgi şeridi (panel yine tam görünür)
+  const hypoEl = document.getElementById('presRunoffHypotheticalBanner');
+  if (hypoEl) {
+    if (wonR1 && runoff.firstRoundWinner) {
+      hypoEl.classList.remove('hidden');
+      hypoEl.innerHTML = `
+        <span>
+          <strong>Seçim 1. Turda Sonuçlandı:</strong> <strong>${escapeHtml(runoff.firstRoundWinner.cand.name)}</strong> ilk turda <strong>%${runoff.firstRoundWinner.pct.toFixed(2)}</strong> ile %50'yi geçti. Aşağıdaki sonuçlar <strong>olası bir 2. tur</strong> senaryosunu göstermektedir.
+        </span>
+        <span class="font-extrabold text-emerald-800">Olası 2. Tur: ${escapeHtml(r2Win.cand.name)} %${r2Win.pct.toFixed(2)}</span>
+      `;
+    } else {
+      hypoEl.classList.add('hidden');
+    }
+  }
+
+  // Başa baş finalist kartları
+  const h2hEl = document.getElementById('presRunoffHeadToHead');
+  if (h2hEl) {
+    const renderFinalistCard = (entry, slotLabel) => {
+      const isR2Win = r2Win.id === entry.id;
+      const isR1Win = wonR1 && runoff.firstRoundWinner?.id === entry.id;
+      const gainSign = entry.gain >= -0.005 ? '+' : '';
+      let statusPill = '';
+      if (isR1Win) {
+        statusPill = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">🏆 1. Turda Kazandı</span>`;
+      } else if (!wonR1 && isR2Win) {
+        statusPill = `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-950 border border-indigo-300">🏆 2. Turda Kazandı</span>`;
+      } else if (wonR1 && isR2Win) {
+        statusPill = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-300">Olası 2. Tur Lideri</span>`;
+      } else {
+        statusPill = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">${slotLabel}</span>`;
+      }
+
+      return `
+        <div class="p-3 rounded-xl border ${
+          isR2Win ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200 bg-slate-50/60'
+        } flex items-center justify-between gap-2">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background:${entry.cand.color}"></span>
+              <span class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">${escapeHtml(entry.cand.name)}</span>
+              ${statusPill}
+            </div>
+            <div class="text-[10.5px] text-slate-500">
+              1. Tur: <strong class="text-slate-700">%${entry.r1Pct.toFixed(2)}</strong>
+              <span class="${entry.gain >= 0 ? 'text-emerald-700' : 'text-rose-700'} font-bold">(${gainSign}${entry.gain.toFixed(2)})</span>
+              · ${entry.provinceWins} İl · ${entry.districtWins} İlçe
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-lg sm:text-xl font-black text-slate-950">%${entry.pct.toFixed(2)}</div>
+            <div class="text-[10px] font-bold ${isR2Win ? 'text-indigo-700' : 'text-slate-400'}">
+              ${isR2Win ? `+${r2Gap.toFixed(2)} puan fark` : `-${r2Gap.toFixed(2)} puan`}
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    h2hEl.innerHTML = renderFinalistCard(fA, '1. Tur Birincisi') + renderFinalistCard(fB, '1. Tur İkincisi');
+  }
+
+  // %50 Barajlı 2. Tur Yığılmış Çubuğu
+  const barEl = document.getElementById('presRunoffBar');
+  if (barEl) {
+    barEl.innerHTML = `
+      <div
+        style="width:${fA.pct.toFixed(3)}%; background:${fA.cand.color}"
+        class="h-full flex items-center justify-start px-2.5 text-[11px] font-black text-white overflow-hidden transition-all duration-200 border-r border-white/30"
+        title="${escapeHtml(fA.cand.name)}: %${fA.pct.toFixed(2)}"
+      >
+        ${fA.pct >= 14 ? `${escapeHtml(fA.cand.name)} %${fA.pct.toFixed(2)}` : `%${fA.pct.toFixed(1)}`}
+      </div>
+      <div
+        style="width:${fB.pct.toFixed(3)}%; background:${fB.cand.color}"
+        class="h-full flex items-center justify-end px-2.5 text-[11px] font-black text-white overflow-hidden transition-all duration-200"
+        title="${escapeHtml(fB.cand.name)}: %${fB.pct.toFixed(2)}"
+      >
+        ${fB.pct >= 14 ? `%${fB.pct.toFixed(2)} ${escapeHtml(fB.cand.name)}` : `%${fB.pct.toFixed(1)}`}
+      </div>
+    `;
+  }
+
+  // 1. Tur aday oylarını 2. tura dağıtma satırları (odak korumalı)
+  const listEl = document.getElementById('presRunoffTransfersContainer');
+  if (!listEl) return;
+
+  // Elenen adaylar üstte, finalistler altta listelenir
+  const orderedTransfers = [
+    ...runoff.transfersList.filter((t) => !t.isFinalist),
+    ...runoff.transfersList.filter((t) => t.isFinalist),
+  ];
+
+  const structKey = `${runoff.pairKey}|${fA.id}:${fA.cand.name}:${fA.cand.color}|${fB.id}:${fB.cand.name}:${fB.cand.color}|${orderedTransfers.map((t) => `${t.id}:${t.cand.name}:${t.cand.color}`).join(',')}`;
+
+  if (activeCandId && listEl.getAttribute('data-runoff-struct-key') === structKey) {
+    for (const t of orderedTransfers) {
+      const inpA = listEl.querySelector(`[data-runoff-input-a="${t.id}"]`);
+      const inpB = listEl.querySelector(`[data-runoff-input-b="${t.id}"]`);
+      const sl = listEl.querySelector(`[data-runoff-slider="${t.id}"]`);
+      const ptsEl = listEl.querySelector(`[data-runoff-pts="${t.id}"]`);
+      if (inpA && !(t.id === activeCandId && activeInputKind === 'a')) {
+        inpA.value = Number(t.shareA.toFixed(1));
+      }
+      if (inpB && !(t.id === activeCandId && activeInputKind === 'b')) {
+        inpB.value = Number(t.shareB.toFixed(1));
+      }
+      if (sl && !(t.id === activeCandId && activeInputKind === 'slider')) {
+        sl.value = Number(t.shareB.toFixed(1));
+      }
+      if (ptsEl) {
+        ptsEl.textContent = `+${t.ptsToA.toFixed(2)} / +${t.ptsToB.toFixed(2)}`;
+      }
+    }
+    return;
+  }
+
+  listEl.setAttribute('data-runoff-struct-key', structKey);
+
+  const headerRowHtml = `
+    <div class="hidden md:grid grid-cols-12 items-center gap-2 px-2.5 py-1 text-[10px] font-bold text-slate-500 uppercase">
+      <div class="col-span-4">1. Tur Adayı (Oy %)</div>
+      <div class="col-span-6 flex items-center justify-between px-1">
+        <span class="inline-flex items-center gap-1 text-slate-800 normal-case">
+          <span class="w-2 h-2 rounded-full" style="background:${fA.cand.color}"></span>
+          <span>${escapeHtml(fA.cand.name)} (%)</span>
+        </span>
+        <span class="inline-flex items-center gap-1 text-slate-800 normal-case">
+          <span>${escapeHtml(fB.cand.name)} (%)</span>
+          <span class="w-2 h-2 rounded-full" style="background:${fB.cand.color}"></span>
+        </span>
+      </div>
+      <div class="col-span-2 text-right">Katkı (Puan)</div>
+    </div>
+  `;
+
+  const rowsHtml = orderedTransfers
+    .map((t) => {
+      const rolePill = t.isFinalist
+        ? `<span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">${t.finalistSlot}. Finalist</span>`
+        : `<span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">Elendi</span>`;
+
+      return `
+        <div class="grid grid-cols-1 md:grid-cols-12 items-center gap-2 p-2 rounded-xl border ${
+          t.isFinalist ? 'border-slate-200/80 bg-slate-50/50' : 'border-indigo-200/80 bg-indigo-50/25'
+        } tabular-nums">
+          <div class="md:col-span-4 flex items-center justify-between md:justify-start gap-1.5 min-w-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${t.cand.color}"></span>
+              <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(t.cand.name)}</span>
+              <span class="text-[11px] font-bold text-slate-500 shrink-0">(%${t.r1Pct.toFixed(2)})</span>
+            </div>
+            ${rolePill}
+          </div>
+
+          <div class="md:col-span-6 flex items-center gap-2">
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="w-2 h-2 rounded-full md:hidden" style="background:${fA.cand.color}"></span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                data-runoff-input-a="${escapeHtml(t.id)}"
+                value="${Number(t.shareA.toFixed(1))}"
+                class="pres-transfer-input w-14 px-1.5 py-0.5 text-right text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                title="${escapeHtml(t.cand.name)} oylarından ${escapeHtml(fA.cand.name)} adayına gidecek %"
+              />
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              data-runoff-slider="${escapeHtml(t.id)}"
+              value="${Number(t.shareB.toFixed(1))}"
+              class="flex-1 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+              title="Sola sürükledikçe ${escapeHtml(fA.cand.name)}, sağa sürükledikçe ${escapeHtml(fB.cand.name)} payı artar"
+            />
+
+            <div class="flex items-center gap-1 shrink-0">
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                data-runoff-input-b="${escapeHtml(t.id)}"
+                value="${Number(t.shareB.toFixed(1))}"
+                class="pres-transfer-input w-14 px-1.5 py-0.5 text-right text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                title="${escapeHtml(t.cand.name)} oylarından ${escapeHtml(fB.cand.name)} adayına gidecek %"
+              />
+              <span class="w-2 h-2 rounded-full md:hidden" style="background:${fB.cand.color}"></span>
+            </div>
+          </div>
+
+          <div class="md:col-span-2 text-right text-[10.5px] font-semibold text-slate-600 whitespace-nowrap" data-runoff-pts="${escapeHtml(t.id)}" title="${escapeHtml(fA.cand.name)} / ${escapeHtml(fB.cand.name)} adaylarına puan katkısı">
+            +${t.ptsToA.toFixed(2)} / +${t.ptsToB.toFixed(2)}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.innerHTML = headerRowHtml + rowsHtml;
 }
 
 function renderPresidentialStudio(activeTransferKey = null) {
@@ -1392,7 +1669,7 @@ function formatPartyAssignmentPill(presSim, partyId) {
 }
 
 function renderMainMapPresLegend() {
-  const presSim = state.presSim;
+  const presSim = getActivePresData();
   const legendEl = document.getElementById('mapPresLegendBar');
   const selWrap = document.getElementById('presMapCandSelectWrap');
   const selDot = document.getElementById('presMapCandSelectDot');
@@ -1526,7 +1803,15 @@ function renderMainMapPresLegend() {
           ${winChips}
         </div>
         <span class="text-[10.5px] font-semibold text-violet-900">
-          ${presSim.firstRoundWinner ? `1. Tur Lideri: ${escapeHtml(presSim.firstRoundWinner.cand.name)} (%${presSim.firstRoundWinner.pct.toFixed(2)})` : '2. Tura Kaldı'}
+          ${
+            presSim.isRunoff
+              ? presSim.wonInFirstRound
+                ? `1. Turda Kazandı (${escapeHtml(presSim.firstRoundWinner.cand.name)}) · Olası 2. Tur: ${escapeHtml(presSim.winner.cand.name)} (%${presSim.winner.pct.toFixed(2)})`
+                : `2. Turda Kazandı: ${escapeHtml(presSim.winner.cand.name)} (%${presSim.winner.pct.toFixed(2)})`
+              : presSim.firstRoundWinner
+                ? `1. Turda Kazandı: ${escapeHtml(presSim.firstRoundWinner.cand.name)} (%${presSim.firstRoundWinner.pct.toFixed(2)})`
+                : '1. Turda %50 Geçilemedi (2. Tura Kaldı)'
+          }
         </span>
       </div>
 
@@ -1539,7 +1824,7 @@ function renderMainMapPresLegend() {
 }
 
 function renderDistrictMapPresLegend(presDistSim) {
-  const presSim = state.presSim;
+  const presSim = getActivePresData();
   const legendEl = document.getElementById('districtPresLegendBar');
   const selWrap = document.getElementById('presDistCandSelectWrap');
   const selDot = document.getElementById('presDistCandSelectDot');
@@ -1654,6 +1939,7 @@ function renderSummaryCards() {
 
   const parlTop = document.getElementById('parliamentTopSection');
   const presTop = document.getElementById('presidentialTopSection');
+  const presRunoff = document.getElementById('presidentialRunoffSection');
   const presStudio = document.getElementById('presidentialStudioSection');
   const parlMapCtrls = document.getElementById('parlMapModeControls');
   const presMapCtrls = document.getElementById('presMapModeControls');
@@ -1662,7 +1948,15 @@ function renderSummaryCards() {
 
   if (parlTop) parlTop.classList.toggle('hidden', isPresView);
   if (presTop) presTop.classList.toggle('hidden', !isPresView);
+  if (presRunoff) presRunoff.classList.toggle('hidden', !isPresView);
   if (presStudio) presStudio.classList.toggle('hidden', !isPresView);
+
+  document.querySelectorAll('.pres-round-view-btn').forEach((btn) => {
+    const active = Number(btn.getAttribute('data-pres-round-view')) === state.presRoundView;
+    btn.className = active
+      ? 'pres-round-view-btn px-2 py-1 rounded-md font-bold bg-indigo-600 text-white shadow-xs transition'
+      : 'pres-round-view-btn px-2 py-1 rounded-md font-semibold text-indigo-900 hover:bg-indigo-100 transition';
+  });
   if (parlMapCtrls) parlMapCtrls.classList.toggle('hidden', isPresView);
   if (presMapCtrls) presMapCtrls.classList.toggle('hidden', !isPresView);
   if (parlDistCtrls) parlDistCtrls.classList.toggle('hidden', isPresView);
@@ -1711,18 +2005,19 @@ function renderSummaryCards() {
   const mapTitleEl = document.getElementById('mapTitle');
   const mapSubEl = document.getElementById('mapSubtitle');
   if (isPresView) {
-    const pSim = state.presSim;
+    const pSim = getActivePresData();
+    const roundLbl = pSim.isRunoff ? '2. Tur' : '1. Tur';
     const isSinglePres = state.presMapMode === 'candidate';
     const actCand = pSim.candById[state.presMapCandId] || pSim.candidates[0];
     if (mapTitleEl) {
       mapTitleEl.textContent = isSinglePres && actCand
-        ? `${isDistLevel ? '973 İlçe' : '81 İl'} · CB · ${actCand.name} Oy Dağılımı`
-        : `${isDistLevel ? '973 İlçe' : '81 İl'} · Cumhurbaşkanlığı Seçim Haritası`;
+        ? `${isDistLevel ? '973 İlçe' : '81 İl'} · CB ${roundLbl} · ${actCand.name} Oy Dağılımı`
+        : `${isDistLevel ? '973 İlçe' : '81 İl'} · Cumhurbaşkanlığı ${roundLbl} Haritası`;
     }
     if (mapSubEl) {
       mapSubEl.textContent = isSinglePres && actCand
-        ? `${actCand.name} adayının ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} CB oy yoğunluğu (açıktan koyuya).`
-        : `Cumhurbaşkanlığı adaylarının ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} 1. olduğu bölgeler; tıklayarak ilçe CB haritasını ve katsayılı hesaplama kanıtını inceleyin.`;
+        ? `${actCand.name} adayının ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} CB ${roundLbl} oy yoğunluğu (açıktan koyuya).`
+        : `Cumhurbaşkanlığı ${roundLbl} sonuçlarına göre ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} 1. adaylar; tıklayarak ilçe CB haritasını ve hesaplama kanıtını inceleyin.`;
     }
     const pLeg = document.getElementById('mapPartyLegendBar');
     const aLeg = document.getElementById('mapAllianceLegendBar');
@@ -1730,6 +2025,7 @@ function renderSummaryCards() {
     if (aLeg) aLeg.classList.add('hidden');
     renderMainMapPresLegend();
     renderPresidentialTopCard();
+    renderPresidentialRunoffPanel();
   } else {
     if (mapTitleEl) {
       if (isMapPartyMode) {
@@ -2213,8 +2509,9 @@ function renderProvinceDetail() {
   const prov = res.province;
   const detailHeadEl = document.getElementById('detailPartyTableHead');
 
-  if (state.electionView === 'presidential' && state.presSim?.provinceResults?.[prov.id]) {
-    const presSim = state.presSim;
+  if (state.electionView === 'presidential' && getActivePresData()?.provinceResults?.[prov.id]) {
+    const presSim = getActivePresData();
+    const roundLbl = presSim.isRunoff ? '2. Tur' : '1. Tur';
     const pRes = presSim.provinceResults[prov.id];
     const top1 = pRes.ranked[0];
     const top2 = pRes.ranked[1];
@@ -2222,7 +2519,7 @@ function renderProvinceDetail() {
     const c2 = top2 ? presSim.candById[top2.id] : null;
 
     document.getElementById('detailPlateBadge').textContent = prov.plate;
-    document.getElementById('detailProvinceTitle').textContent = `${prov.name} · Cumhurbaşkanlığı`;
+    document.getElementById('detailProvinceTitle').textContent = `${prov.name} · Cumhurbaşkanlığı (${roundLbl})`;
     document.getElementById('detailProvinceMeta').textContent =
       `${prov.region} · ~${prov.votes.toLocaleString('tr-TR')} geçerli oy · 1. ${c1.name} (%${top1.val.toFixed(2)})`;
 
@@ -2348,6 +2645,47 @@ function renderPresidentialProvinceProof(pRes, presSim) {
   const top2 = pRes.ranked[1];
   const c1 = presSim.candById[top1.id];
   const c2 = top2 ? presSim.candById[top2.id] : null;
+
+  if (presSim.isRunoff) {
+    const fA = presSim.finalistA;
+    const fB = presSim.finalistB;
+    const trRows = (pRes.runoffTransfers || [])
+      .map(
+        (t) => `
+          <li class="py-1.5 border-b border-indigo-100 last:border-0 flex items-center justify-between gap-2 text-[10.5px] tabular-nums">
+            <span class="inline-flex items-center gap-1.5 font-bold text-slate-900 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${t.cand.color}"></span>
+              <span class="truncate">${escapeHtml(t.cand.name)}</span>
+              <span class="text-slate-400 font-semibold">(%${t.r1Val.toFixed(1)})</span>
+            </span>
+            <span class="text-slate-600 shrink-0 font-mono text-[10px]">
+              ${t.shareA.toFixed(0)}/${t.shareB.toFixed(0)}% → +${t.ptsToA.toFixed(1)} / +${t.ptsToB.toFixed(1)}
+            </span>
+          </li>
+        `
+      )
+      .join('');
+
+    proofEl.innerHTML = `
+      <div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200 shadow-xs space-y-1.5">
+        <div class="font-bold text-indigo-950 flex items-center justify-between gap-1">
+          <span>2. Tur Düz Oransal İl Hesabı</span>
+          <span class="text-[10px] font-semibold bg-white px-1.5 py-0.5 rounded border border-indigo-200">Aday → Finalist</span>
+        </div>
+        <p class="text-[11px] text-indigo-900/90 leading-snug tabular-nums">
+          <strong>${prov.name}</strong> ilinde 2. turda <strong>${escapeHtml(c1.name)}</strong> (%${top1.val.toFixed(2)}), <strong>${escapeHtml(c2.name)}</strong> (%${top2.val.toFixed(2)}) önünde <strong>+${(top1.val - top2.val).toFixed(2)} puan</strong> farkla önde.
+        </p>
+      </div>
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+        <div class="font-bold text-slate-900 text-[11px] flex items-center justify-between">
+          <span>Bu İldeki 1. Tur Oylarının Aktarımı</span>
+          <span class="text-[9.5px] font-normal text-slate-500">${escapeHtml(fA.cand.name)} / ${escapeHtml(fB.cand.name)}</span>
+        </div>
+        <ul>${trRows}</ul>
+      </div>
+    `;
+    return;
+  }
 
   const partyRowsHtml = (pRes.partyProofs || [])
     .filter((pp) => pp.locVote > 0.05)
@@ -2674,9 +3012,10 @@ function renderTableBody() {
   const q = normalizeTrName(state.tableSearch);
   const filter = state.tableFilter;
 
-  if (state.electionView === 'presidential' && state.presSim) {
-    const presSim = state.presSim;
-    if (titleEl) titleEl.textContent = '81 İl Cumhurbaşkanlığı Sonuç Tablosu';
+  if (state.electionView === 'presidential' && getActivePresData()) {
+    const presSim = getActivePresData();
+    const roundLbl = presSim.isRunoff ? '2. Tur' : '1. Tur';
+    if (titleEl) titleEl.textContent = `81 İl Cumhurbaşkanlığı ${roundLbl} Sonuç Tablosu`;
 
     const candCols = presSim.candidates
       .map(
@@ -2963,15 +3302,16 @@ function renderDistrictDemoPanel() {
   const lblToggle = document.getElementById('showDistrictLabelsToggle');
   if (lblToggle) lblToggle.checked = state.showDistrictLabels;
 
-  const isPresDistView =
-    state.electionView === 'presidential' && Boolean(state.presSim?.districtDemos?.[pid]);
+  const activePresData = state.electionView === 'presidential' ? getActivePresData() : null;
+  const isPresDistView = Boolean(activePresData?.districtDemos?.[pid]);
 
   if (isPresDistView) {
-    const presSim = state.presSim;
+    const presSim = activePresData;
+    const roundLbl = presSim.isRunoff ? '2. Tur' : '1. Tur';
     const pDistSim = presSim.districtDemos[pid];
 
     if (titleEl) {
-      titleEl.textContent = `${provObj ? provObj.plate + ' ' : ''}${distSim.provName} · Cumhurbaşkanlığı İlçe Haritası (${distSim.districts.length} İlçe)`;
+      titleEl.textContent = `${provObj ? provObj.plate + ' ' : ''}${distSim.provName} · Cumhurbaşkanlığı ${roundLbl} İlçe Haritası (${distSim.districts.length} İlçe)`;
     }
 
     const pLeg = document.getElementById('districtPartyLegendBar');
@@ -2979,8 +3319,9 @@ function renderDistrictDemoPanel() {
     if (pLeg) pLeg.classList.add('hidden');
     if (aLeg) aLeg.classList.add('hidden');
 
-    const ipfDesc =
-      pDistSim.isPlaceholder && pDistSim.districtUncertainty === 0
+    const ipfDesc = presSim.isRunoff
+      ? '2. Tur Düz Oransal Dağıtım (İl CB 2. Tur Sonucuna Doğal Uyumlu ✓)'
+      : pDistSim.isPlaceholder && pDistSim.districtUncertainty === 0
         ? 'İl CB Sonucuna Birebir Eşit (İlçe Belirsizliği: 0)'
         : `İl CB Uyumlama (IPF): ${pDistSim.ipfIterations} adım (maks hata %${pDistSim.ipfMaxErrPct.toFixed(3)})`;
 

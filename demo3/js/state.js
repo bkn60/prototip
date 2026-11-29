@@ -18,6 +18,9 @@ const state = {
   presTransfers: INITIAL_PRES_DATA.transfers,
   nextPresCandSeq: INITIAL_PRES_DATA.nextCandSeq,
   presStudioOpen: true,
+  presRoundView: 1,           // 1 (1. Tur harita/tablo) | 2 (2. Tur harita/tablo)
+  presRunoffShares: {},       // pairKey -> { [candId]: pctToCanonicalFirst }
+  presRunoffOpen: true,
   presMapMode: 'winner',      // 'winner' | 'candidate'
   presMapCandId: INITIAL_PRES_DATA.candidates[0]?.id || 'cand_1',
   presDistMapMode: 'winner',  // 'winner' | 'candidate'

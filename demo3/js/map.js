@@ -485,7 +485,7 @@ function computeDistrictMapPresStats(presDistSim, candId) {
 
   return {
     candId,
-    cand: state.presSim?.candById?.[candId] || state.presCandidates?.[0],
+    cand: getActivePresData()?.candById?.[candId] || state.presSim?.candById?.[candId] || state.presCandidates?.[0],
     minVal,
     maxVal,
     minLabel,
@@ -659,8 +659,9 @@ function updateMapVisuals() {
   const isDistrictLevel = state.mapLevel === 'district';
   const badge = document.getElementById('mapStatusBadge');
 
-  if (state.electionView === 'presidential' && state.presSim) {
-    const presSim = state.presSim;
+  if (state.electionView === 'presidential' && getActivePresData()) {
+    const presSim = getActivePresData();
+    const roundTag = presSim.isRunoff ? '2. Tur' : '1. Tur';
     const isSingleCand = state.presMapMode === 'candidate';
     const activeCandId = presSim.candById[state.presMapCandId] ? state.presMapCandId : presSim.candIds[0];
     if (state.presMapCandId !== activeCandId) state.presMapCandId = activeCandId;
@@ -725,8 +726,8 @@ function updateMapVisuals() {
 
       if (badge) {
         badge.textContent = isSingleCand
-          ? `973 İlçe · CB · ${presStats.cand.name} (%${presStats.minVal.toFixed(1)} – %${presStats.maxVal.toFixed(1)}) · Yakınlaştırma: Fare Tekerleği`
-          : '973 İlçe · Cumhurbaşkanlığı Kazanan Aday Haritası · Yakınlaştırma: Fare Tekerleği';
+          ? `973 İlçe · CB (${roundTag}) · ${presStats.cand.name} (%${presStats.minVal.toFixed(1)} – %${presStats.maxVal.toFixed(1)}) · Yakınlaştırma: Fare Tekerleği`
+          : `973 İlçe · Cumhurbaşkanlığı ${roundTag} Kazanan Haritası · Yakınlaştırma: Fare Tekerleği`;
       }
     } else {
       mapRuntime.nationalDistrictsG.style('display', 'none');
@@ -775,8 +776,8 @@ function updateMapVisuals() {
 
       if (badge) {
         badge.textContent = isSingleCand
-          ? `81 İl · CB · ${presStats.cand.name} (%${presStats.minVal.toFixed(1)} – %${presStats.maxVal.toFixed(1)})`
-          : '81 İl · Cumhurbaşkanlığı Kazanan Aday Haritası';
+          ? `81 İl · CB (${roundTag}) · ${presStats.cand.name} (%${presStats.minVal.toFixed(1)} – %${presStats.maxVal.toFixed(1)})`
+          : `81 İl · Cumhurbaşkanlığı ${roundTag} Kazanan Haritası`;
       }
     }
 
@@ -1112,8 +1113,9 @@ function showMapTooltip(event, provId) {
   const tooltipEl = document.getElementById('mapTooltip');
   if (!tooltipEl || !state.sim) return;
 
-  if (state.electionView === 'presidential' && state.presSim) {
-    const presSim = state.presSim;
+  if (state.electionView === 'presidential' && getActivePresData()) {
+    const presSim = getActivePresData();
+    const roundTag = presSim.isRunoff ? 'CB 2. Tur' : 'CB 1. Tur';
     const pRes = presSim.provinceResults[provId];
     if (!pRes) return;
     const prov = pRes.province;
@@ -1170,7 +1172,7 @@ function showMapTooltip(event, provId) {
     tooltipEl.innerHTML = `
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/80">
         <div class="font-extrabold text-sm text-white">${prov.plate} ${prov.name}</div>
-        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/30">CB</span>
+        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/30">${roundTag}</span>
       </div>
       ${focusHtml}
       <div class="mt-2 space-y-0.5">${listHtml}</div>
@@ -1462,15 +1464,14 @@ function renderDistrictMap(distSim) {
   const baseStroke = Math.max(0.35, Math.min(1.4, vbScale * 0.0045));
   const selStroke = Math.max(0.85, Math.min(2.6, vbScale * 0.0095));
 
-  const isPresDistView =
-    state.electionView === 'presidential' &&
-    Boolean(state.presSim?.districtDemos?.[distSim.provId]);
-  const presDistSim = isPresDistView ? state.presSim.districtDemos[distSim.provId] : null;
+  const activePresData = state.electionView === 'presidential' ? getActivePresData() : null;
+  const isPresDistView = Boolean(activePresData?.districtDemos?.[distSim.provId]);
+  const presDistSim = isPresDistView ? activePresData.districtDemos[distSim.provId] : null;
   const isPresSingleCand = isPresDistView && state.presDistMapMode === 'candidate';
   const activeDistCandId =
-    isPresDistView && state.presSim.candById[state.presDistMapCandId]
+    isPresDistView && activePresData.candById[state.presDistMapCandId]
       ? state.presDistMapCandId
-      : state.presSim?.candIds?.[0];
+      : activePresData?.candIds?.[0];
   const presDistStats = isPresSingleCand ? computeDistrictMapPresStats(presDistSim, activeDistCandId) : null;
   const presDistScale = isPresSingleCand
     ? buildPartyColorScale(presDistStats.cand.color, presDistStats.minVal, presDistStats.maxVal)
@@ -1504,7 +1505,7 @@ function renderDistrictMap(distSim) {
         const pRes = presDistSim.districtResults[did];
         if (!pRes) return '#e2e8f0';
         if (isPresSingleCand) return presDistScale.colorFor(pRes.simVotes[activeDistCandId] || 0);
-        const winC = state.presSim.candById[pRes.winnerId];
+        const winC = activePresData.candById[pRes.winnerId];
         return winC ? winC.color : '#94a3b8';
       }
       const res = distSim.districtResults[did];
@@ -1602,8 +1603,9 @@ function showDistrictTooltip(event, provId, distId, isNational = false) {
   const tooltipEl = document.getElementById('mapTooltip');
   if (!tooltipEl || !state.sim || !state.sim.districtDemos) return;
 
-  if (state.electionView === 'presidential' && state.presSim?.districtDemos?.[provId]) {
-    const presSim = state.presSim;
+  if (state.electionView === 'presidential' && getActivePresData()?.districtDemos?.[provId]) {
+    const presSim = getActivePresData();
+    const roundTag = presSim.isRunoff ? 'CB 2. Tur' : 'CB 1. Tur';
     const pDistSim = presSim.districtDemos[provId];
     const pRes = pDistSim.districtResults[distId];
     if (!pRes) return;
@@ -1663,7 +1665,7 @@ function showDistrictTooltip(event, provId, distId, isNational = false) {
           <div class="font-extrabold text-sm text-white truncate">${escapeHtml(dist.name)}</div>
           <div class="text-[10px] text-slate-400">${provObj ? `${provObj.plate} ${provObj.name}` : ''} · ~${dist.votes.toLocaleString('tr-TR')} oy</div>
         </div>
-        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/30">CB</span>
+        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/30">${roundTag}</span>
       </div>
       ${focusHtml}
       <div class="mt-2 space-y-0.5">${listHtml}</div>
