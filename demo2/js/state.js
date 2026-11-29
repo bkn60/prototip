@@ -15,10 +15,13 @@ const state = {
   nextVoteGroupSeq: 1,
   uncertaintyNational: 0, // Ulusal belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik)
   uncertaintyProvince: 0, // İl bazlı belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik)
-  uncertaintyDistrict: 0, // İlçe bazlı belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik · Demo)
-  selectedDistrictId: '60-tokat', // Demo: Tokat ilçe haritasında seçili ilçe
-  districtMapMode: 'winner',      // 'winner' | 'flipped'
-  showDistrictLabels: true,       // İlçe adlarını Tokat haritasında göster
+  uncertaintyDistrict: 0, // İlçe bazlı belirsizlik katsayısı (0: değişim yok .. 100: mutlak rastgelelik · 81 İl / 973 İlçe)
+  mapLevel: 'province',   // 'province' (81 İl) | 'district' (973 İlçe Türkiye Geneli)
+  showProvinceDistrictPanel: true, // Seçili ilin ilçe haritası ve verileri panelini göster
+  selectedDistrictId: null,        // Seçili ilin ilçe haritasında aktif ilçe ID'si
+  districtMapMode: 'winner',       // 'winner' | 'flipped'
+  showDistrictLabels: true,        // İlçe adlarını seçili il haritasında göster
+  districtDataVersion: 0,          // CSV/JSON ile dışarıdan 2023 verisi yüklendikçe artar
   ipfEnabled: true,       // IPF (RAS) ulusal dengeleme
   simSeed: 20230514,      // Deterministik PRNG tohumu
   drawCount: 0,

@@ -1486,22 +1486,29 @@ function buildVoteGroups(voteGroupsInput, sampledNational) {
  *       (2) İlçe Bazlı Dirichlet Belirsizlik (0-100)
  *       (3) İlçe sonuçlarını il sonucuna uyumlamak için IPF (RAS) dengeleme
  *************************************************************************/
+function getProvinceDistrictsDataMap() {
+  if (typeof PROVINCE_DISTRICTS_DATA !== 'undefined' && PROVINCE_DISTRICTS_DATA) {
+    return PROVINCE_DISTRICTS_DATA;
+  }
+  if (typeof window !== 'undefined' && window.PROVINCE_DISTRICTS_DATA) {
+    return window.PROVINCE_DISTRICTS_DATA;
+  }
+  return null;
+}
+
 function computeDistrictSimulation(provId, provSimVotes, voteGroupCtx, districtUncertainty, simSeed) {
-  if (typeof PROVINCE_DISTRICTS_DATA === 'undefined' || !PROVINCE_DISTRICTS_DATA[provId]) {
+  const allDistData = getProvinceDistrictsDataMap();
+  if (!allDistData || !allDistData[provId]) {
     return null;
   }
 
-  const demoCfg = PROVINCE_DISTRICTS_DATA[provId];
+  const demoCfg = allDistData[provId];
   const districts = demoCfg.districts || [];
   if (districts.length === 0) return null;
 
   const provObj = PROVINCE_MAP[provId];
   const provBase = provObj.base;
   const allPartyIds = PARTIES.map((p) => p.id);
-
-  // İlçeler için illerden bağımsız deterministik tohumlu PRNG
-  const distSeed = ((simSeed >>> 0) ^ Math.imul(provId + 17, 2654435761)) >>> 0;
-  const distRng = createMulberry32(distSeed);
 
   let rawDistrictMatrix = {};
   let ipfIterations = 0;
@@ -1512,163 +1519,178 @@ function computeDistrictSimulation(provId, provSimVotes, voteGroupCtx, districtU
   const distDropPoolByDist = {};
   let groupSimByDist = null;
 
-  if (!voteGroupCtx || !voteGroupCtx.hasMultiMemberVoteGroup) {
-    // 1) Tek aşamalı Kayıp-Paylaşım Swing (İl Bazı -> İl Simülasyon Hedefi) + İlçe Dirichlet
-    for (const dist of districts) {
-      const { proj, provDropPool } = applyLossRedistributionSwing(
-        allPartyIds,
-        provBase,
-        provSimVotes,
-        dist.base
-      );
-      distDropPoolByDist[dist.id] = provDropPool;
-      rawDistrictMatrix[dist.id] =
-        districtUncertainty > 0
-          ? sampleDirichletFromPct(proj, districtUncertainty, distRng)
-          : proj;
-    }
+  // Hızlı kısa yol: Yer tutucu (tüm ilçeleri il bazına eşit) illerde ilçe belirsizliği 0 ise
+  // her ilçe tam olarak il simülasyon sonucunu taşır (80 il için <1 ms performans).
+  const isUniformPlaceholderFastPath = Boolean(demoCfg.isPlaceholder) && districtUncertainty === 0;
 
-    // 2) İlçe sonuçlarını Tokat il sonucuna tam uyumlamak için IPF (RAS) dengeleme
-    const ipfOut = applyIPFMatrixForRegions(
-      rawDistrictMatrix,
-      districts,
-      allPartyIds,
-      provSimVotes,
-      null,
-      50,
-      0.001
-    );
-    rawDistrictMatrix = ipfOut.result;
-    ipfIterations = ipfOut.iterations;
-    ipfStage1Iterations = ipfOut.iterations;
-    ipfMaxErrPct = ipfOut.maxErrPct;
+  if (isUniformPlaceholderFastPath) {
+    for (const dist of districts) {
+      rawDistrictMatrix[dist.id] = { ...provSimVotes };
+      distDropPoolByDist[dist.id] = 0;
+    }
   } else {
-    // 2 Aşamalı Hiyerarşik Kayıp-Paylaşım Oy Dağıtımı (Gruplar Arası -> Grup İçi) + IPF
-    const allGroups = voteGroupCtx.allGroups;
-    const allGroupIds = allGroups.map((g) => g.id);
+    // İlçeler için illerden bağımsız deterministik tohumlu PRNG
+    const distSeed = ((simSeed >>> 0) ^ Math.imul(provId + 17, 2654435761)) >>> 0;
+    const distRng = createMulberry32(distSeed);
 
-    const groupProvBase = {};
-    const groupProvTarget = {};
-    for (const g of allGroups) {
-      groupProvBase[g.id] = g.members.reduce((acc, pid) => acc + (provBase[pid] || 0), 0);
-      groupProvTarget[g.id] = g.members.reduce((acc, pid) => acc + (provSimVotes[pid] || 0), 0);
-    }
-
-    // AŞAMA 1: Gruplar arası Kayıp-Paylaşım Swing + İlçe Dirichlet + IPF (il grup sonucuna uyum)
-    let groupMatrix = {};
-    for (const dist of districts) {
-      const gBase = {};
-      for (const g of allGroups) {
-        gBase[g.id] = g.members.reduce((acc, pid) => acc + (dist.base[pid] || 0), 0);
+    if (!voteGroupCtx || !voteGroupCtx.hasMultiMemberVoteGroup) {
+      // 1) Tek aşamalı Kayıp-Paylaşım Swing (İl Bazı -> İl Simülasyon Hedefi) + İlçe Dirichlet
+      for (const dist of districts) {
+        const { proj, provDropPool } = applyLossRedistributionSwing(
+          allPartyIds,
+          provBase,
+          provSimVotes,
+          dist.base
+        );
+        distDropPoolByDist[dist.id] = provDropPool;
+        rawDistrictMatrix[dist.id] =
+          districtUncertainty > 0
+            ? sampleDirichletFromPct(proj, districtUncertainty, distRng)
+            : proj;
       }
 
-      const { proj: gProj, provDropPool } = applyLossRedistributionSwing(
-        allGroupIds,
-        groupProvBase,
-        groupProvTarget,
-        gBase
+      // 2) İlçe sonuçlarını il sonucuna tam uyumlamak için IPF (RAS) dengeleme
+      const ipfOut = applyIPFMatrixForRegions(
+        rawDistrictMatrix,
+        districts,
+        allPartyIds,
+        provSimVotes,
+        null,
+        35,
+        0.002
       );
+      rawDistrictMatrix = ipfOut.result;
+      ipfIterations = ipfOut.iterations;
+      ipfStage1Iterations = ipfOut.iterations;
+      ipfMaxErrPct = ipfOut.maxErrPct;
+    } else {
+      // 2 Aşamalı Hiyerarşik Kayıp-Paylaşım Oy Dağıtımı (Gruplar Arası -> Grup İçi) + IPF
+      const allGroups = voteGroupCtx.allGroups;
+      const allGroupIds = allGroups.map((g) => g.id);
 
-      groupBaseByDist[dist.id] = gBase;
-      distDropPoolByDist[dist.id] = provDropPool;
-      groupMatrix[dist.id] =
-        districtUncertainty > 0
-          ? sampleDirichletFromKeys(gProj, allGroupIds, districtUncertainty, distRng)
-          : gProj;
-    }
+      const groupProvBase = {};
+      const groupProvTarget = {};
+      for (const g of allGroups) {
+        groupProvBase[g.id] = g.members.reduce((acc, pid) => acc + (provBase[pid] || 0), 0);
+        groupProvTarget[g.id] = g.members.reduce((acc, pid) => acc + (provSimVotes[pid] || 0), 0);
+      }
 
-    const gIpf = applyIPFMatrixForRegions(
-      groupMatrix,
-      districts,
-      allGroupIds,
-      groupProvTarget,
-      null,
-      50,
-      0.001
-    );
-    groupMatrix = gIpf.result;
-    ipfStage1Iterations = gIpf.iterations;
-    ipfMaxErrPct = Math.max(ipfMaxErrPct, gIpf.maxErrPct);
-    groupSimByDist = groupMatrix;
-
-    // AŞAMA 2: Grup içi Kayıp-Paylaşım Swing + İlçe Dirichlet + IPF (ilçe grup toplamı sabit, il parti toplamı kilitli)
-    for (const dist of districts) {
-      rawDistrictMatrix[dist.id] = {};
-    }
-
-    for (const g of allGroups) {
-      if (g.members.length === 1) {
-        const pid = g.members[0];
-        for (const dist of districts) {
-          rawDistrictMatrix[dist.id][pid] = groupMatrix[dist.id][g.id] || 0;
-        }
-      } else {
-        let subMatrix = {};
-        const rowTotalsByDist = {};
-        const gProvBaseVal = groupProvBase[g.id] || 0;
-        const gProvTargetVal = groupProvTarget[g.id] || 0;
-
-        const inBaseProv = {};
-        const inTargetProv = {};
-        for (const pid of g.members) {
-          inBaseProv[pid] = gProvBaseVal > 1e-9 ? ((provBase[pid] || 0) / gProvBaseVal) * 100 : (100 / g.members.length);
-          inTargetProv[pid] = gProvTargetVal > 1e-9 ? ((provSimVotes[pid] || 0) / gProvTargetVal) * 100 : 0;
+      // AŞAMA 1: Gruplar arası Kayıp-Paylaşım Swing + İlçe Dirichlet + IPF (il grup sonucuna uyum)
+      let groupMatrix = {};
+      for (const dist of districts) {
+        const gBase = {};
+        for (const g of allGroups) {
+          gBase[g.id] = g.members.reduce((acc, pid) => acc + (dist.base[pid] || 0), 0);
         }
 
-        for (const dist of districts) {
-          const G_dg = groupMatrix[dist.id][g.id] || 0;
-          const b_dg = groupBaseByDist[dist.id][g.id] || 0;
-          rowTotalsByDist[dist.id] = G_dg;
+        const { proj: gProj, provDropPool } = applyLossRedistributionSwing(
+          allGroupIds,
+          groupProvBase,
+          groupProvTarget,
+          gBase
+        );
 
-          if (G_dg <= 1e-9 || gProvTargetVal <= 1e-9) {
-            subMatrix[dist.id] = Object.fromEntries(g.members.map((pid) => [pid, 0]));
-            continue;
+        groupBaseByDist[dist.id] = gBase;
+        distDropPoolByDist[dist.id] = provDropPool;
+        groupMatrix[dist.id] =
+          districtUncertainty > 0
+            ? sampleDirichletFromKeys(gProj, allGroupIds, districtUncertainty, distRng)
+            : gProj;
+      }
+
+      const gIpf = applyIPFMatrixForRegions(
+        groupMatrix,
+        districts,
+        allGroupIds,
+        groupProvTarget,
+        null,
+        35,
+        0.002
+      );
+      groupMatrix = gIpf.result;
+      ipfStage1Iterations = gIpf.iterations;
+      ipfMaxErrPct = Math.max(ipfMaxErrPct, gIpf.maxErrPct);
+      groupSimByDist = groupMatrix;
+
+      // AŞAMA 2: Grup içi Kayıp-Paylaşım Swing + İlçe Dirichlet + IPF (ilçe grup toplamı sabit, il parti toplamı kilitli)
+      for (const dist of districts) {
+        rawDistrictMatrix[dist.id] = {};
+      }
+
+      for (const g of allGroups) {
+        if (g.members.length === 1) {
+          const pid = g.members[0];
+          for (const dist of districts) {
+            rawDistrictMatrix[dist.id][pid] = groupMatrix[dist.id][g.id] || 0;
           }
+        } else {
+          let subMatrix = {};
+          const rowTotalsByDist = {};
+          const gProvBaseVal = groupProvBase[g.id] || 0;
+          const gProvTargetVal = groupProvTarget[g.id] || 0;
 
-          const inDistBase = {};
+          const inBaseProv = {};
+          const inTargetProv = {};
           for (const pid of g.members) {
-            inDistBase[pid] = b_dg > 1e-9 ? ((dist.base[pid] || 0) / b_dg) * 100 : inBaseProv[pid];
+            inBaseProv[pid] = gProvBaseVal > 1e-9 ? ((provBase[pid] || 0) / gProvBaseVal) * 100 : (100 / g.members.length);
+            inTargetProv[pid] = gProvTargetVal > 1e-9 ? ((provSimVotes[pid] || 0) / gProvTargetVal) * 100 : 0;
           }
 
-          let inGroupPct =
-            gProvBaseVal <= 1e-9
-              ? { ...inTargetProv }
-              : applyLossRedistributionSwing(g.members, inBaseProv, inTargetProv, inDistBase).proj;
+          for (const dist of districts) {
+            const G_dg = groupMatrix[dist.id][g.id] || 0;
+            const b_dg = groupBaseByDist[dist.id][g.id] || 0;
+            rowTotalsByDist[dist.id] = G_dg;
 
-          if (districtUncertainty > 0) {
-            inGroupPct = sampleDirichletFromKeys(inGroupPct, g.members, districtUncertainty, distRng);
+            if (G_dg <= 1e-9 || gProvTargetVal <= 1e-9) {
+              subMatrix[dist.id] = Object.fromEntries(g.members.map((pid) => [pid, 0]));
+              continue;
+            }
+
+            const inDistBase = {};
+            for (const pid of g.members) {
+              inDistBase[pid] = b_dg > 1e-9 ? ((dist.base[pid] || 0) / b_dg) * 100 : inBaseProv[pid];
+            }
+
+            let inGroupPct =
+              gProvBaseVal <= 1e-9
+                ? { ...inTargetProv }
+                : applyLossRedistributionSwing(g.members, inBaseProv, inTargetProv, inDistBase).proj;
+
+            if (districtUncertainty > 0) {
+              inGroupPct = sampleDirichletFromKeys(inGroupPct, g.members, districtUncertainty, distRng);
+            }
+
+            subMatrix[dist.id] = {};
+            for (const pid of g.members) {
+              subMatrix[dist.id][pid] = G_dg * ((inGroupPct[pid] || 0) / 100);
+            }
           }
 
-          subMatrix[dist.id] = {};
-          for (const pid of g.members) {
-            subMatrix[dist.id][pid] = G_dg * ((inGroupPct[pid] || 0) / 100);
+          if (gProvTargetVal > 1e-9) {
+            const subIpf = applyIPFMatrixForRegions(
+              subMatrix,
+              districts,
+              g.members,
+              provSimVotes,
+              rowTotalsByDist,
+              35,
+              0.002
+            );
+            subMatrix = subIpf.result;
+            ipfStage2Iterations = Math.max(ipfStage2Iterations, subIpf.iterations);
+            ipfMaxErrPct = Math.max(ipfMaxErrPct, subIpf.maxErrPct);
           }
-        }
 
-        if (gProvTargetVal > 1e-9) {
-          const subIpf = applyIPFMatrixForRegions(
-            subMatrix,
-            districts,
-            g.members,
-            provSimVotes,
-            rowTotalsByDist,
-            50,
-            0.001
-          );
-          subMatrix = subIpf.result;
-          ipfStage2Iterations = Math.max(ipfStage2Iterations, subIpf.iterations);
-          ipfMaxErrPct = Math.max(ipfMaxErrPct, subIpf.maxErrPct);
-        }
-
-        for (const dist of districts) {
-          for (const pid of g.members) {
-            rawDistrictMatrix[dist.id][pid] = subMatrix[dist.id][pid] || 0;
+          for (const dist of districts) {
+            for (const pid of g.members) {
+              rawDistrictMatrix[dist.id][pid] = subMatrix[dist.id][pid] || 0;
+            }
           }
         }
       }
-    }
 
-    ipfIterations = ipfStage1Iterations + ipfStage2Iterations;
+      ipfIterations = ipfStage1Iterations + ipfStage2Iterations;
+    }
   }
 
   // İlçe bazlı kazananlar, değişimler ve ağırlıklı il doğrulaması
@@ -1705,7 +1727,7 @@ function computeDistrictSimulation(provId, provSimVotes, voteGroupCtx, districtU
     if (flipped) flippedDistricts.push(dist.id);
 
     const voteGroupBreakdown = [];
-    if (voteGroupCtx && voteGroupCtx.hasMultiMemberVoteGroup) {
+    if (voteGroupCtx && voteGroupCtx.hasMultiMemberVoteGroup && groupSimByDist) {
       for (const g of voteGroupCtx.customGroups) {
         if (!g.isMulti) continue;
         const basePct = groupBaseByDist[dist.id] ? (groupBaseByDist[dist.id][g.id] || 0) : 0;
@@ -1740,8 +1762,9 @@ function computeDistrictSimulation(provId, provSimVotes, voteGroupCtx, districtU
 
   return {
     provId,
-    provName: demoCfg.provName,
-    isDemo: Boolean(demoCfg.isDemo),
+    provName: demoCfg.provName || provObj.name,
+    isPlaceholder: Boolean(demoCfg.isPlaceholder),
+    dataSource: demoCfg.dataSource || (demoCfg.isPlaceholder ? 'placeholder' : '2023'),
     viewBox: demoCfg.viewBox,
     defaultDistrictId: demoCfg.defaultDistrictId,
     districts,
@@ -2176,10 +2199,17 @@ function runSimulation() {
     simTotalPct: g.members.reduce((acc, m) => acc + (weightedNational[m] || 0), 0),
   }));
 
-  // 6. Demo İlçe Simülasyonu (İllerden sonra hesaplanır ve il sonucuna IPF ile uyumlanır)
+  // 6. Tüm Türkiye İlçe Simülasyonu (81 İl · 973 İlçe · İl sonucuna IPF ile uyumlu)
   const districtDemos = {};
-  if (typeof PROVINCE_DISTRICTS_DATA !== 'undefined') {
-    for (const provKey of Object.keys(PROVINCE_DISTRICTS_DATA)) {
+  const nationalDistWinners = Object.fromEntries(PARTIES.map((p) => [p.id, 0]));
+  let totalDistrictsCount = 0;
+  let totalFlippedDistricts = 0;
+  let realDataProvincesCount = 0;
+  let placeholderProvincesCount = 0;
+
+  const allDistData = getProvinceDistrictsDataMap();
+  if (allDistData) {
+    for (const provKey of Object.keys(allDistData)) {
       const pidNum = Number(provKey);
       const provRes = provinceResults[pidNum];
       if (provRes) {
@@ -2190,15 +2220,33 @@ function runSimulation() {
           state.uncertaintyDistrict,
           state.simSeed
         );
-        if (dSim) districtDemos[pidNum] = dSim;
+        if (dSim) {
+          districtDemos[pidNum] = dSim;
+          totalDistrictsCount += dSim.districts.length;
+          totalFlippedDistricts += dSim.flippedDistricts.length;
+          if (dSim.isPlaceholder) placeholderProvincesCount += 1;
+          else realDataProvincesCount += 1;
+          for (const p of PARTIES) {
+            nationalDistWinners[p.id] += dSim.districtWinnersCount[p.id] || 0;
+          }
+        }
       }
     }
   }
+
+  const districtSummary = {
+    totalDistricts: totalDistrictsCount,
+    flippedDistrictsTotal: totalFlippedDistricts,
+    winnersCount: nationalDistWinners,
+    realDataProvinces: realDataProvincesCount,
+    placeholderProvinces: placeholderProvincesCount,
+  };
 
   const elapsedMs = performance.now() - t0;
 
   return {
     districtDemos,
+    districtSummary,
     totalTarget,
     normTarget,
     totalWeightedVotes: totalWeightedSum,

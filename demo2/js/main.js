@@ -1,7 +1,7 @@
 'use strict';
 
 /*************************************************************************
- * 14. YARDIMCI FONKSİYONLAR VE AKSİYONLAR
+ * 14. YARDIMCI FONKSİYONLAR, VERİ İÇE AKTARMA VE AKSİYONLAR
  *************************************************************************/
 function escapeHtml(str) {
   return String(str || '')
@@ -18,22 +18,76 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3000);
 }
 
-function selectProvince(provId) {
-  if (!PROVINCE_MAP[provId]) return;
-  state.selectedProvinceId = provId;
+function selectProvince(provId, preferredDistrictId = null) {
+  const pid = Number(provId);
+  if (!PROVINCE_MAP[pid]) return;
+  state.selectedProvinceId = pid;
+
+  const distSim = state.sim?.districtDemos?.[pid];
+  if (preferredDistrictId && distSim?.districtResults?.[preferredDistrictId]) {
+    state.selectedDistrictId = preferredDistrictId;
+  } else if (!state.selectedDistrictId || !distSim?.districtResults?.[state.selectedDistrictId]) {
+    state.selectedDistrictId = distSim?.defaultDistrictId || distSim?.districts?.[0]?.id || null;
+  }
+
   updateMapVisuals();
-  renderDistrictDemoPanel();
+  try {
+    renderDistrictDemoPanel();
+  } catch (err) {
+    console.error('İlçe paneli hatası:', err);
+    showToast('İlçe paneli çizilirken hata: ' + (err?.message || err));
+  }
   renderProvinceDetail();
   renderMilliBakiyeInspector();
   renderTableBody();
 }
 
+function selectProvinceAndDistrict(provId, distId) {
+  const pid = Number(provId);
+  if (!PROVINCE_MAP[pid]) return;
+  if (!state.showProvinceDistrictPanel) {
+    state.showProvinceDistrictPanel = true;
+  }
+  selectProvince(pid, distId);
+  const distName = state.sim?.districtDemos?.[pid]?.districtResults?.[distId]?.district?.name;
+  const provName = PROVINCE_MAP[pid].name;
+  if (distName) {
+    showToast(`${provName} · ${distName} seçildi.`);
+  }
+}
+
 function selectDistrict(distId) {
   state.selectedDistrictId = distId;
+  if (state.mapLevel === 'district') {
+    updateMapVisuals();
+  }
   renderDistrictDemoPanel();
+}
+
+function setMapLevel(level) {
+  if (level !== 'province' && level !== 'district') return;
+  if (state.mapLevel === level) return;
+  state.mapLevel = level;
+  renderSummaryCards();
+  updateMapVisuals();
+  if (level === 'district') {
+    showToast('Türkiye Geneli 973 İlçe Haritası açıldı. Yakınlaştırmak için fare tekerleğini kullanabilirsiniz.');
+  }
+}
+
+function setShowProvinceDistrictPanel(visible, scrollIntoView = false) {
+  state.showProvinceDistrictPanel = Boolean(visible);
+  renderSummaryCards();
+  renderDistrictDemoPanel();
+  if (visible && scrollIntoView) {
+    const card = document.getElementById('provinceDistrictCard');
+    if (card && !card.classList.contains('hidden')) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
 }
 
 function normalizeTargetVotes() {
@@ -76,6 +130,203 @@ function rerollScenario() {
     showToast('Örneklem çekmek için varsayılan belirsizlik (15 ulusal · 20 il · 20 ilçe) açıldı.');
   }
   recomputeAndRender();
+}
+
+/*************************************************************************
+ * 14B. 2023 İLÇE VERİSİ CSV / JSON İÇE AKTARMA & ŞABLON İNDİRME
+ *************************************************************************/
+function downloadDistrictCsvTemplate() {
+  const allDistData = getProvinceDistrictsDataMap();
+  if (!allDistData) return;
+
+  const partyIds = PARTIES.map((p) => p.id);
+  const header = ['id', 'il_plaka', 'il_adi', 'ilce_adi', 'votes', ...partyIds].join(',');
+  const lines = [header];
+
+  const provKeys = Object.keys(allDistData).sort((a, b) => Number(a) - Number(b));
+  for (const pk of provKeys) {
+    const cfg = allDistData[pk];
+    const prov = PROVINCE_MAP[cfg.provId];
+    const plate = prov ? prov.plate : String(cfg.provId).padStart(2, '0');
+    const provName = prov ? prov.name : cfg.provName || '';
+    for (const d of cfg.districts || []) {
+      const row = [
+        d.id,
+        plate,
+        `"${provName}"`,
+        `"${d.name}"`,
+        Math.round(d.votes || 0),
+        ...partyIds.map((pid) => Number((d.base?.[pid] || 0).toFixed(2))),
+      ];
+      lines.push(row.join(','));
+    }
+  }
+
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'turkiye-973-ilce-2023-sablon.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('973 ilçelik CSV şablonu indirildi.');
+}
+
+function parseSimpleCsv(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return [];
+  const delim = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+
+  const splitLine = (line) => {
+    const out = [];
+    let cur = '';
+    let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQ = !inQ;
+        }
+      } else if (ch === delim && !inQ) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const headers = splitLine(lines[0]).map((h) => h.toLowerCase().trim());
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = splitLine(lines[i]);
+    const obj = {};
+    for (let c = 0; c < headers.length; c++) {
+      obj[headers[c]] = cols[c] ?? '';
+    }
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function applyImportedDistrictRecords(records) {
+  const allDistData = getProvinceDistrictsDataMap();
+  if (!allDistData || !Array.isArray(records) || records.length === 0) {
+    showToast('Geçerli ilçe satırı bulunamadı.');
+    return;
+  }
+
+  // Hızlı eşleştirme indeksleri: id -> dist ve "provId|normName" -> dist
+  const byId = {};
+  const byProvName = {};
+  for (const pk of Object.keys(allDistData)) {
+    const cfg = allDistData[pk];
+    for (const d of cfg.districts || []) {
+      byId[d.id.toLowerCase()] = { cfg, dist: d };
+      byProvName[`${cfg.provId}|${normalizeTrName(d.name)}`] = { cfg, dist: d };
+    }
+  }
+
+  const partyIds = PARTIES.map((p) => p.id);
+  const updatedProvs = new Set();
+  let matchedCount = 0;
+
+  for (const rec of records) {
+    let hit = null;
+    const rawId = String(rec.id || rec.district_id || '').trim().toLowerCase();
+    if (rawId && byId[rawId]) {
+      hit = byId[rawId];
+    } else {
+      const plaka = Number(rec.il_plaka || rec.provid || rec.plaka || 0);
+      const dName = rec.ilce_adi || rec.ilce || rec.name || '';
+      if (plaka > 0 && dName) {
+        hit = byProvName[`${plaka}|${normalizeTrName(dName)}`];
+      }
+    }
+    if (!hit) continue;
+
+    const { cfg, dist } = hit;
+    const numVal = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
+    const votes = numVal(rec.votes ?? rec.gecerli_oy ?? rec.oy);
+    const baseSource = rec.base && typeof rec.base === 'object' ? rec.base : rec;
+
+    const rawBase = {};
+    let sumP = 0;
+    for (const pid of partyIds) {
+      const val = Math.max(0, numVal(baseSource[pid]));
+      rawBase[pid] = val;
+      sumP += val;
+    }
+
+    if (sumP > 0) {
+      // Ham oy sayısı girildiyse veya toplam 100'den farklıysa yüzdeliğe normalize et
+      const normBase = {};
+      for (const pid of partyIds) {
+        normBase[pid] = Number(((rawBase[pid] / sumP) * 100).toFixed(2));
+      }
+      dist.base = normBase;
+      if (votes > 0) {
+        dist.votes = Math.round(votes);
+      } else if (sumP > 150) {
+        dist.votes = Math.round(sumP);
+      }
+      dist.isPlaceholder = false;
+      updatedProvs.add(cfg.provId);
+      matchedCount += 1;
+    }
+  }
+
+  // Tüm ilçeleri güncellenen illeri "2023 Gerçek Veri" olarak işaretle
+  let realProvsUpgraded = 0;
+  for (const pid of updatedProvs) {
+    const cfg = allDistData[pid];
+    if (cfg && cfg.districts.every((d) => !d.isPlaceholder)) {
+      cfg.isPlaceholder = false;
+      cfg.dataSource = '2023';
+      realProvsUpgraded += 1;
+    }
+  }
+
+  if (matchedCount > 0) {
+    state.districtDataVersion += 1;
+    recomputeAndRender();
+    showToast(`${matchedCount} ilçe güncellendi (${realProvsUpgraded} il tam 2023 verisine geçti).`);
+  } else {
+    showToast('Hiçbir ilçe eşleştirilemedi. CSV şablonundaki id / il_plaka / ilce_adi sütunlarını kontrol edin.');
+  }
+}
+
+function handleDistrictDataFileUpload(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const text = String(reader.result || '');
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const parsed = JSON.parse(text);
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed.districts)
+            ? parsed.districts
+            : Object.values(parsed).flatMap((v) => (v && Array.isArray(v.districts) ? v.districts : []));
+        applyImportedDistrictRecords(list);
+      } else {
+        const rows = parseSimpleCsv(text);
+        applyImportedDistrictRecords(rows);
+      }
+    } catch (err) {
+      console.error('İlçe verisi okuma hatası:', err);
+      showToast('Dosya okunamadı: ' + (err?.message || err));
+    }
+  };
+  reader.readAsText(file, 'utf-8');
 }
 
 function recomputeAndRender(activeInputPartyId = null) {
@@ -156,7 +407,41 @@ function bindAllEvents() {
     recomputeAndRender();
   });
 
-  // Demo Tokat ilçe haritası kontrolleri
+  // Ana harita düzeyi (81 İl ↔ 973 İlçe TR) ve zoom kontrolleri
+  document.querySelectorAll('.map-level-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setMapLevel(btn.getAttribute('data-map-level'));
+    });
+  });
+  const zoomInBtn = document.getElementById('mapZoomInBtn');
+  const zoomOutBtn = document.getElementById('mapZoomOutBtn');
+  const zoomResetBtn = document.getElementById('mapZoomResetBtn');
+  if (zoomInBtn) zoomInBtn.addEventListener('click', () => zoomMainMap(1.5));
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => zoomMainMap(1 / 1.5));
+  if (zoomResetBtn) zoomResetBtn.addEventListener('click', resetMainMapZoom);
+
+  // Seçili il ilçe haritası paneli aç/kapa & kontroller
+  const distPanelChk = document.getElementById('showProvinceDistrictPanelToggle');
+  if (distPanelChk) {
+    distPanelChk.addEventListener('change', (e) => {
+      setShowProvinceDistrictPanel(e.target.checked, false);
+    });
+  }
+  const closeDistBtn = document.getElementById('closeProvinceDistrictCardBtn');
+  if (closeDistBtn) {
+    closeDistBtn.addEventListener('click', () => setShowProvinceDistrictPanel(false, false));
+  }
+  const detailDistToggleBtn = document.getElementById('toggleDistrictPanelFromDetailBtn');
+  if (detailDistToggleBtn) {
+    detailDistToggleBtn.addEventListener('click', () => {
+      setShowProvinceDistrictPanel(!state.showProvinceDistrictPanel, !state.showProvinceDistrictPanel);
+    });
+  }
+  const provDistZoomReset = document.getElementById('provinceDistrictZoomResetBtn');
+  if (provDistZoomReset) {
+    provDistZoomReset.addEventListener('click', resetProvinceDistrictZoom);
+  }
+
   document.querySelectorAll('.district-map-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.districtMapMode = btn.getAttribute('data-district-map-mode');
@@ -169,6 +454,22 @@ function bindAllEvents() {
       state.showDistrictLabels = e.target.checked;
       renderDistrictDemoPanel();
     });
+  }
+
+  // 2023 İlçe Verisi CSV/JSON İçe Aktarma & Şablon İndirme
+  const importBtn = document.getElementById('importDistrictDataBtn');
+  const fileInp = document.getElementById('districtDataFileInput');
+  const tplBtn = document.getElementById('downloadDistrictCsvTemplateBtn');
+  if (importBtn && fileInp) {
+    importBtn.addEventListener('click', () => fileInp.click());
+    fileInp.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) handleDistrictDataFileUpload(f);
+      e.target.value = '';
+    });
+  }
+  if (tplBtn) {
+    tplBtn.addEventListener('click', downloadDistrictCsvTemplate);
   }
 
   // Oy dağıtım grupları olayları

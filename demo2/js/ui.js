@@ -493,6 +493,69 @@ function renderSummaryCards() {
       : 'map-mode-btn px-2 py-1 rounded-md font-semibold text-slate-600 hover:bg-slate-200/70 transition';
   });
 
+  document.querySelectorAll('.map-level-btn').forEach((btn) => {
+    const active = btn.getAttribute('data-map-level') === state.mapLevel;
+    btn.className = active
+      ? 'map-level-btn px-2.5 py-0.5 rounded-md font-bold bg-slate-900 text-white shadow-xs transition'
+      : 'map-level-btn px-2.5 py-0.5 rounded-md font-semibold text-indigo-900 hover:bg-indigo-100 transition';
+  });
+
+  const isDistLevel = state.mapLevel === 'district';
+  const mapTitleEl = document.getElementById('mapTitle');
+  const mapSubEl = document.getElementById('mapSubtitle');
+  if (mapTitleEl) {
+    mapTitleEl.textContent = isDistLevel
+      ? 'Türkiye Geneli İlçe Seçim Haritası (973 İlçe)'
+      : '81 İl Seçim Haritası';
+  }
+  if (mapSubEl) {
+    mapSubEl.textContent = isDistLevel
+      ? '973 ilçenin tamamını ülke genelinde görün; fare tekerleğiyle yakınlaştırın, bir ilçeye tıklayarak o ilin detay haritasını açın.'
+      : 'İllerin üzerine gelerek oy ve vekil dağılımını görün; tıklayarak o ilin ilçe haritasını ve hesaplama kanıtını inceleyin.';
+  }
+
+  const dotSel = document.getElementById('seatDotSizeSelect');
+  if (dotSel) {
+    dotSel.disabled = isDistLevel;
+    dotSel.classList.toggle('opacity-50', isDistLevel);
+    dotSel.classList.toggle('cursor-not-allowed', isDistLevel);
+  }
+
+  const distPanelToggle = document.getElementById('showProvinceDistrictPanelToggle');
+  if (distPanelToggle) distPanelToggle.checked = state.showProvinceDistrictPanel;
+
+  const natDistBar = document.getElementById('nationalDistrictSummaryBar');
+  if (natDistBar) {
+    if (isDistLevel && sim.districtSummary) {
+      const ds = sim.districtSummary;
+      const winHtml = PARTIES.filter((p) => (ds.winnersCount[p.id] || 0) > 0)
+        .sort((a, b) => ds.winnersCount[b.id] - ds.winnersCount[a.id])
+        .map(
+          (p) => `
+            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-indigo-200 font-bold text-slate-800">
+              <span class="w-2 h-2 rounded-full" style="background:${p.color}"></span>
+              <span>${p.short}: ${ds.winnersCount[p.id]}</span>
+            </span>
+          `
+        )
+        .join('');
+      natDistBar.classList.remove('hidden');
+      natDistBar.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-extrabold text-indigo-950">973 İlçe Birincilikleri:</span>
+          ${winHtml}
+          <span class="text-indigo-300">|</span>
+          <span>El Değiştiren: <strong>${ds.flippedDistrictsTotal} / ${ds.totalDistricts}</strong></span>
+        </div>
+        <span class="text-[10.5px] font-semibold text-indigo-900">
+          Veri Kapsamı: <strong>${ds.realDataProvinces}</strong> il 2023 Gerçek · <strong>${ds.placeholderProvinces}</strong> il Yer Tutucu
+        </span>
+      `;
+    } else {
+      natDistBar.classList.add('hidden');
+    }
+  }
+
   // Milli Bakiye özet çubuğu
   const mbBarEl = document.getElementById('nationalRemainderSummaryBar');
   if (isMilliBakiye) {
@@ -1250,32 +1313,101 @@ function renderTableBody() {
 
   tbody.querySelectorAll('[data-table-prov]').forEach((tr) => {
     tr.addEventListener('click', () => {
-      selectProvince(Number(tr.getAttribute('data-table-prov')));
-      document.getElementById('detailProvinceTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const pid = Number(tr.getAttribute('data-table-prov'));
+      selectProvince(pid);
+      const demoCard = document.getElementById('provinceDistrictCard');
+      if (demoCard && !demoCard.classList.contains('hidden')) {
+        demoCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        document.getElementById('detailProvinceTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     });
   });
 }
 
 
 /*************************************************************************
- * 12B. TOKAT İLÇE HARİTASI VE VERİLERİ PANELİ (DEMO)
- *      Yalnızca haritada / tabloda Tokat (60) seçildiğinde görünür.
+ * 12B. SEÇİLİ İL İLÇE HARİTASI VE VERİLERİ PANELİ (TÜM 81 İL · 973 İLÇE)
  *************************************************************************/
 function renderDistrictDemoPanel() {
-  const card = document.getElementById('tokatDistrictDemoCard');
+  const card = document.getElementById('provinceDistrictCard');
+  const detailToggleBtn = document.getElementById('toggleDistrictPanelFromDetailBtn');
+  const topToggleChk = document.getElementById('showProvinceDistrictPanelToggle');
   const sim = state.sim;
   if (!card || !sim) return;
 
-  const distSim = sim.districtDemos ? sim.districtDemos[state.selectedProvinceId] : null;
-  if (!distSim) {
+  if (topToggleChk) topToggleChk.checked = state.showProvinceDistrictPanel;
+  if (detailToggleBtn) {
+    detailToggleBtn.textContent = state.showProvinceDistrictPanel
+      ? '🗺️ İlçe Panelini Gizle'
+      : '🗺️ İlçe Haritasını Göster';
+  }
+
+  if (!state.showProvinceDistrictPanel) {
     card.classList.add('hidden');
+    return;
+  }
+
+  const pid = Number(state.selectedProvinceId);
+  const provObj = PROVINCE_MAP[pid];
+  const distSim = sim.districtDemos ? sim.districtDemos[pid] : null;
+  if (!distSim) {
+    card.classList.remove('hidden');
+    const statsEl = document.getElementById('districtDemoStatsBar');
+    if (statsEl) {
+      statsEl.innerHTML = `<span class="text-rose-700 font-bold">Uyarı: js/turkey-districts-data.js yüklenemedi. Sayfayı Ctrl+F5 ile yenileyin.</span>`;
+    }
     return;
   }
 
   card.classList.remove('hidden');
 
-  if (!distSim.districtResults[state.selectedDistrictId]) {
+  if (!state.selectedDistrictId || !distSim.districtResults[state.selectedDistrictId]) {
     state.selectedDistrictId = distSim.defaultDistrictId || distSim.districts[0].id;
+  }
+
+  // Başlık ve Veri Kaynağı Rozeti
+  const titleEl = document.getElementById('provinceDistrictCardTitle');
+  if (titleEl) {
+    titleEl.textContent = `${provObj ? provObj.plate + ' ' : ''}${distSim.provName} İlçe Haritası & Verileri (${distSim.districts.length} İlçe)`;
+  }
+
+  const sourceBadge = document.getElementById('provinceDistrictSourceBadge');
+  const noticeBar = document.getElementById('districtDataNoticeBar');
+  const noticeText = document.getElementById('districtDataNoticeText');
+  if (distSim.isPlaceholder) {
+    card.className = 'bg-white rounded-2xl border-2 border-indigo-200/90 p-4 shadow-xs space-y-3';
+    if (sourceBadge) {
+      sourceBadge.textContent = 'YER TUTUCU · İL ORT.';
+      sourceBadge.className =
+        'text-[10px] font-black uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300';
+    }
+    if (noticeBar) {
+      noticeBar.className =
+        'px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2';
+    }
+    if (noticeText) {
+      noticeText.innerHTML = `<strong>Yer Tutucu Veri:</strong> ${escapeHtml(distSim.provName)} için 2023 ilçe sonuçları henüz yüklenmediğinden başlangıçta il ortalaması kullanılıyor. <strong>İlçe Belirsizliği (0–100)</strong> ile ilçe farklarını test edebilir veya sağdan 2023 CSV/JSON yükleyebilirsiniz.`;
+    }
+  } else {
+    card.className = 'bg-white rounded-2xl border-2 border-amber-300/90 p-4 shadow-xs space-y-3';
+    if (sourceBadge) {
+      sourceBadge.textContent = '2023 GERÇEK VERİ';
+      sourceBadge.className =
+        'text-[10px] font-black uppercase tracking-wide px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300';
+    }
+    if (noticeBar) {
+      noticeBar.className =
+        'px-3 py-2 rounded-xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-2';
+    }
+    if (noticeText) {
+      noticeText.innerHTML = `<strong>2023 Gerçek İlçe Verisi Aktif:</strong> ${escapeHtml(distSim.provName)} ilinin ${distSim.districts.length} ilçesi 14 Mayıs 2023 ilçe baz verileriyle hesaplanıyor. Diğer iller için de CSV/JSON yükleyebilirsiniz.`;
+    }
+  }
+
+  const footerLeft = document.getElementById('provinceDistrictMapFooterLeft');
+  if (footerLeft) {
+    footerLeft.textContent = `${distSim.districts.length} İlçe · ${distSim.isPlaceholder ? 'Yer Tutucu (İl Ort.)' : '2023 Gerçek Baz'} · Yakınlaştırma: Fare Tekerleği`;
   }
 
   // Harita mod butonları ve etiket checkbox senkronizasyonu
@@ -1289,9 +1421,11 @@ function renderDistrictDemoPanel() {
   if (lblToggle) lblToggle.checked = state.showDistrictLabels;
 
   // Özet istatistik şeridi (El değiştiren ilçe, ilçe birincilikleri, il uyumlama IPF)
-  const ipfDesc = distSim.hasMultiMemberVoteGroup
-    ? `2 Aşamalı IPF: ${distSim.ipfStage1Iterations}+${distSim.ipfStage2Iterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`
-    : `İl Uyumlama (IPF): ${distSim.ipfIterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`;
+  const ipfDesc = distSim.isPlaceholder && distSim.districtUncertainty === 0
+    ? 'İl Ortalamasına Birebir Eşit (İlçe Belirsizliği: 0)'
+    : distSim.hasMultiMemberVoteGroup
+      ? `2 Aşamalı IPF: ${distSim.ipfStage1Iterations}+${distSim.ipfStage2Iterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`
+      : `İl Uyumlama (IPF): ${distSim.ipfIterations} adım (maks hata %${distSim.ipfMaxErrPct.toFixed(3)})`;
 
   const winnersHtml = PARTIES.filter((p) => (distSim.districtWinnersCount[p.id] || 0) > 0)
     .sort((a, b) => distSim.districtWinnersCount[b.id] - distSim.districtWinnersCount[a.id])
@@ -1315,7 +1449,7 @@ function renderDistrictDemoPanel() {
     <span class="font-semibold text-amber-900">${ipfDesc}</span>
   `;
 
-  // Tokat 12 ilçe SVG haritasını çiz/güncelle
+  // Seçili ilin ilçe SVG haritasını çiz/güncelle
   renderDistrictMap(distSim);
 
   // Seçili ilçe detay kutusu
@@ -1357,9 +1491,11 @@ function renderDistrictDemoPanel() {
     })
     .join('');
 
-  // 12 ilçe karşılaştırma tablosu + İl Uyumlama doğrulama satırı
-  const tbody = document.getElementById('tokatDistrictsTableBody');
-  const sortedDistricts = distSim.districts.slice().sort((a, b) => b.votes - a.votes);
+  // İlçeler karşılaştırma tablosu + İl Uyumlama doğrulama satırı
+  const tbody = document.getElementById('provinceDistrictsTableBody');
+  const sortedDistricts = distSim.districts
+    .slice()
+    .sort((a, b) => (b.votes - a.votes) || a.name.localeCompare(b.name, 'tr-TR'));
   const rowsHtml = sortedDistricts
     .map((dist) => {
       const r = distSim.districtResults[dist.id];
@@ -1371,7 +1507,7 @@ function renderDistrictDemoPanel() {
           class="cursor-pointer transition ${isSelected ? 'bg-amber-50/90 font-semibold' : 'hover:bg-slate-50'}"
         >
           <td class="py-1.5 px-2.5 whitespace-nowrap">
-            <span class="font-bold text-slate-900">${dist.name}</span>
+            <span class="font-bold text-slate-900">${escapeHtml(dist.name)}</span>
             ${r.flipped ? '<span class="ml-1 text-[9px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold">Değişti</span>' : ''}
           </td>
           <td class="py-1.5 px-2 text-right text-slate-500">${dist.votes.toLocaleString('tr-TR')}</td>
@@ -1385,7 +1521,7 @@ function renderDistrictDemoPanel() {
           <td class="py-1.5 px-2 text-right">${r.simVotes.chp.toFixed(1)}</td>
           <td class="py-1.5 px-2 text-right">${r.simVotes.mhp.toFixed(1)}</td>
           <td class="py-1.5 px-2 text-right">${r.simVotes.iyi.toFixed(1)}</td>
-          <td class="py-1.5 px-2 text-right">${r.simVotes.bbp.toFixed(1)}</td>
+          <td class="py-1.5 px-2 text-right">${r.simVotes.dem.toFixed(1)}</td>
           <td class="py-1.5 px-2 text-right">${r.simVotes.yrp.toFixed(1)}</td>
         </tr>
       `;
@@ -1396,23 +1532,23 @@ function renderDistrictDemoPanel() {
   const pt = distSim.provTargetVotes;
   const footerHtml = `
     <tr class="bg-slate-100/90 font-bold text-slate-900 border-t-2 border-slate-300">
-      <td class="py-1.5 px-2.5">12 İlçe Ort. (IPF)</td>
+      <td class="py-1.5 px-2.5">${distSim.districts.length} İlçe Ort. (IPF)</td>
       <td class="py-1.5 px-2 text-right">${distSim.totalVotes.toLocaleString('tr-TR')}</td>
       <td class="py-1.5 px-2 text-[10px] text-emerald-700">İl Uyumlu ✓</td>
       <td class="py-1.5 px-2 text-right">${chk.akp.toFixed(2)}</td>
       <td class="py-1.5 px-2 text-right">${chk.chp.toFixed(2)}</td>
       <td class="py-1.5 px-2 text-right">${chk.mhp.toFixed(2)}</td>
       <td class="py-1.5 px-2 text-right">${chk.iyi.toFixed(2)}</td>
-      <td class="py-1.5 px-2 text-right">${chk.bbp.toFixed(2)}</td>
+      <td class="py-1.5 px-2 text-right">${chk.dem.toFixed(2)}</td>
       <td class="py-1.5 px-2 text-right">${chk.yrp.toFixed(2)}</td>
     </tr>
     <tr class="bg-amber-50/50 text-[10.5px] font-semibold text-amber-950">
-      <td class="py-1 px-2.5" colspan="3">Tokat İl Hedefi (Referans)</td>
+      <td class="py-1 px-2.5" colspan="3">${escapeHtml(distSim.provName)} İl Hedefi (Referans)</td>
       <td class="py-1 px-2 text-right">${pt.akp.toFixed(2)}</td>
       <td class="py-1 px-2 text-right">${pt.chp.toFixed(2)}</td>
       <td class="py-1 px-2 text-right">${pt.mhp.toFixed(2)}</td>
       <td class="py-1 px-2 text-right">${pt.iyi.toFixed(2)}</td>
-      <td class="py-1 px-2 text-right">${pt.bbp.toFixed(2)}</td>
+      <td class="py-1 px-2 text-right">${pt.dem.toFixed(2)}</td>
       <td class="py-1 px-2 text-right">${pt.yrp.toFixed(2)}</td>
     </tr>
   `;
