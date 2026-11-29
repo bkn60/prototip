@@ -272,10 +272,11 @@ function computeNationalDHondtWithLog(absVotesObj, seatCount, entityIds) {
  *      - Her ildeki ittifak direkt MV'si D'_i,e, il parti oylarıyla ortaklara iç D'Hondt ile paylaştırılır (d_i,p).
  *      - Bir ortağın toplam direkt MV'si kendi ulusal kontenjanını aşarsa (d_p > f_p), korumalı 1. parti
  *        garantisi saklı kalmak üzere en zayıf marjlı ilden eksiltilir ve o ilde ittifak boş kontenjanı +1 açılır.
- * 4c. Aşama (Parti Bazlı Final SPFA - İttifak Kontenjanı Öncelikli):
- *      - Her partinin kalan bakiye vekilleri (b_p = f'_p - d'_p) illere dağıtılırken, kendi ittifakı için
- *        boş kontenjan bulunan illere (slotNode[il, ittifak]) kesin öncelik verilir ve bireysel Kota Yakınlığı
- *        (R_i,p / Q_i) maksimize edilir.
+ * 4c. Aşama (İttifak Kota Yakınlığına Göre Sıralı Yerel Dağıtım):
+ *      - İttifakların boş bakiye kontenjanı bulunan illeri 2 MV -> 3 MV -> Diğerleri sırasıyla ve
+ *        ittifakın kota yakınlığı en yüksekten küçüğe doğru tek tek gezilir.
+ *      - Sırası gelen ilde diğer illere bakılmaksızın, o ittifakta hâlâ bakiye hakkı kalan partilerden
+ *        o ildeki kotaya en yakın olana vekil verilir.
  */
 /**
  * Milli Bakiye Bölge Öncelik Katmanları:
@@ -878,25 +879,31 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
     // 4B ittifak içi eksiltme sonrası ittifakların fiili artık oy ve kota yakınlıklarını güncelle
     pp.allianceRemainderVotes = {};
     pp.allianceQuotaProximity = {};
+    pp.allianceQuotaProximityRaw = {};
     for (const ent of entityList) {
       if (ent.type !== 'alliance' || ent.members.length <= 1) continue;
       const actualAllDirect = ent.members.reduce((acc, m) => acc + (pp.dCur[m] || 0), 0);
       if (pInfo.quota > 1e-9) {
         const effRem = Math.max(0, (pInfo.entityAbsVotes[ent.id] || 0) - actualAllDirect * pInfo.quota);
+        const rawProx = effRem / pInfo.quota;
         pp.allianceRemainderVotes[ent.id] = effRem;
-        pp.allianceQuotaProximity[ent.id] = Math.min(1, effRem / pInfo.quota);
+        pp.allianceQuotaProximityRaw[ent.id] = rawProx;
+        pp.allianceQuotaProximity[ent.id] = Math.min(1, rawProx);
       } else {
         pp.allianceRemainderVotes[ent.id] = 0;
+        pp.allianceQuotaProximityRaw[ent.id] = 0;
         pp.allianceQuotaProximity[ent.id] = 0;
       }
     }
   }
 
   // =====================================================================
-  // 4C. AŞAMA (FİNAL PARTİ BAZLI SPFA):
+  // 4C. AŞAMA (İTTİFAK KOTA YAKINLIĞINA GÖRE SIRALI YEREL DAĞITIM):
   //     - Çok partili ittifak yoksa makro SPFA sonuçlarını doğrudan kullan.
-  //     - Çok partili ittifak aktifse her partinin bakiye vekillerini dağıtırken
-  //       KENDİ İTTİFAKININ BOŞ KONTENJANI OLAN İLLERE kesin öncelik ver!
+  //     - Çok partili ittifak aktifse ittifakların boş kontenjanı olan iller
+  //       2 MV -> 3 MV -> Diğerleri katmanları içinde ittifak kota yakınlığına
+  //       göre yüksekten küçüğe tek tek gezilir; sırası gelen ilde diğer illere
+  //       bakılmadan o ittifak içinde o ildeki kotaya en yakın partiye vekil verilir.
   // =====================================================================
   const allAssignments = [];
 
@@ -924,197 +931,159 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
           proximity: rec.proximity,
           allianceRemVote: null,
           allianceProximity: null,
+          allianceProximityRaw: null,
           isOverflow: rec.isOverflow,
+          assignOrder: allAssignments.length + 1,
         };
         pp.mbAssignments.push(outRec);
         allAssignments.push(outRec);
       }
     }
   } else {
-    const finalOpenProvinces = provincesList.filter((prov) => byProvinceParty[prov.id].finalOpenSeats > 0);
     const remainingPartyMB = Object.fromEntries(eligibleIds.map((pid) => [pid, partyMBNeed[pid] || 0]));
+    const provRemainingOpen = Object.fromEntries(
+      provincesList.map((prov) => [prov.id, byProvinceParty[prov.id].finalOpenSeats || 0])
+    );
 
-    if (finalOpenProvinces.length > 0 && nationalRemainderPool > 0) {
-      // Maliyet hiyerarşisi (IEEE-754 tam sayı hassasiyeti içinde güvenli):
-      // 1) Kendi ittifakının boş kontenjanı (1. bakiye): -100_000_000_000 - proxScore
-      // 2) Kendi ittifakının boş kontenjanı (2.+ bakiye): -90_000_000_000 - proxScore
-      // 3) Diğer boş kontenjanlar (yedek, 1. bakiye):                   0 - proxScore
-      // 4) Diğer boş kontenjanlar (yedek, 2.+ bakiye):    +10_000_000_000 - proxScore
-      // proxScore içinde birincil: İttifak Kota Yakınlığı, ikincil: Parti Kota Yakınlığı
-      const ALLIANCE_PRIORITY = 100000000000;
-      const OVERFLOW_PENALTY = 10000000000;
+    // Sırası gelen ilde diğer illere bakmadan aday partiler arasından o ildeki kotaya en yakın olanı seç
+    const pickLocalBestParty = (prov, candidateIds) => {
+      const pInfo = byProvinceEntity[prov.id];
+      const pp = byProvinceParty[prov.id];
+      let bestPid = null;
+      let bestProx = -1;
+      let bestTie = -1;
+      let bestAbs = -1;
+      let bestRemVote = 0;
 
-      // Kademeli öncelik: 0 = 2 MV iller -> 1 = 3 MV iller -> 2 = Diğer iller
-      for (let tier = 0; tier <= 2; tier++) {
-        const tierProvs = finalOpenProvinces.filter(
-          (prov) => getMilliBakiyeDistributionTier(prov.mv) === tier
-        );
-        if (tierProvs.length === 0) continue;
+      for (const pid of candidateIds) {
+        const curSeats = (pp.dCur[pid] || 0) + (pp.s3Final[pid] || 0);
+        const absV = pInfo.partyAbsVotes[pid] || 0;
+        const remVote = pInfo.quota > 1e-9 ? Math.max(0, absV - curSeats * pInfo.quota) : 0;
+        const prox = pInfo.quota > 1e-9 ? Math.min(0.999999, remVote / pInfo.quota) : 0;
+        const dhondtTie = pInfo.quota > 1e-9 ? absV / ((curSeats + 1) * pInfo.quota) : 0;
 
-        const activeMBParties = eligibleIds.filter((pid) => (remainingPartyMB[pid] || 0) > 0);
-        if (activeMBParties.length === 0) break;
-
-        const P = activeMBParties.length;
-        const M = tierProvs.length;
-        const source = 0;
-        const partyOffset = 1;
-        const provOffset = 1 + P;
-        let nextNodeId = provOffset + M;
-
-        // Bu katmandaki açık illerde boş kontenjanı bulunan birimler için özel ara düğüm (slotNode) oluştur
-        const slotNodes = {}; // `${provId}::${eid}` -> { nodeId, cap, provId, eid }
-        for (let mIdx = 0; mIdx < M; mIdx++) {
-          const prov = tierProvs[mIdx];
-          const pp = byProvinceParty[prov.id];
-          for (const eid of entityIds) {
-            const slotCap = pp.entityOpenSlots[eid] || 0;
-            if (slotCap > 0) {
-              slotNodes[`${prov.id}::${eid}`] = {
-                nodeId: nextNodeId++,
-                cap: slotCap,
-                provId: prov.id,
-                provNodeId: provOffset + mIdx,
-                eid,
-              };
-            }
-          }
+        if (
+          bestPid === null ||
+          prox > bestProx + 1e-9 ||
+          (Math.abs(prox - bestProx) <= 1e-9 &&
+            (dhondtTie > bestTie + 1e-9 ||
+              (Math.abs(dhondtTie - bestTie) <= 1e-9 && absV > bestAbs)))
+        ) {
+          bestPid = pid;
+          bestProx = prox;
+          bestTie = dhondtTie;
+          bestAbs = absV;
+          bestRemVote = remVote;
         }
+      }
 
-        const sink = nextNodeId++;
-        const nodeCount = sink + 1;
-        const edges = [];
+      return bestPid ? { pid: bestPid, remVote: bestRemVote, proximity: bestProx } : null;
+    };
 
-        // Source -> Parti düğümleri
-        for (let pIdx = 0; pIdx < P; pIdx++) {
-          const pid = activeMBParties[pIdx];
-          edges.push({ from: source, to: partyOffset + pIdx, cap: remainingPartyMB[pid], cost: 0 });
-        }
+    const recordAssignment = (prov, tier, pick, usedAllianceSlot) => {
+      const pInfo = byProvinceEntity[prov.id];
+      const pp = byProvinceParty[prov.id];
+      const pid = pick.pid;
+      const ent = partyToEntity[pid];
+      const isMultiAll = Boolean(ent && ent.type === 'alliance' && ent.members.length > 1);
+      const isOverflow = (pp.s3Final[pid] || 0) > 0;
 
-        // Slot düğümleri -> İl düğümleri (her birimin o ildeki boş kontenjan kapasitesi kadar)
-        for (const key of Object.keys(slotNodes)) {
-          const sn = slotNodes[key];
-          edges.push({ from: sn.nodeId, to: sn.provNodeId, cap: sn.cap, cost: 0 });
-        }
+      pp.s3Final[pid] += 1;
+      remainingPartyMB[pid] -= 1;
+      provRemainingOpen[prov.id] -= 1;
 
-        // İl düğümleri -> Sink
-        for (let mIdx = 0; mIdx < M; mIdx++) {
-          const prov = tierProvs[mIdx];
-          edges.push({
-            from: provOffset + mIdx,
-            to: sink,
-            cap: byProvinceParty[prov.id].finalOpenSeats,
-            cost: 0,
-          });
-        }
+      const outRec = {
+        partyId: pid,
+        allianceId: isMultiAll ? ent.id : null,
+        allianceName: isMultiAll ? ent.name : null,
+        usedAllianceSlot: Boolean(usedAllianceSlot && isMultiAll),
+        provId: prov.id,
+        plate: prov.plate,
+        provName: prov.name,
+        provMv: prov.mv,
+        priorityTier: tier,
+        remVote: pick.remVote,
+        quota: pInfo.quota || 0,
+        proximity: pick.proximity,
+        allianceRemVote: isMultiAll
+          ? (pp.allianceRemainderVotes[ent.id] ?? (pInfo.remainderVotes[ent.id] || 0))
+          : null,
+        allianceProximity: isMultiAll
+          ? (pp.allianceQuotaProximity[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
+          : null,
+        allianceProximityRaw: isMultiAll
+          ? (pp.allianceQuotaProximityRaw[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
+          : null,
+        isOverflow,
+        assignOrder: allAssignments.length + 1,
+      };
+      pp.mbAssignments.push(outRec);
+      allAssignments.push(outRec);
+    };
 
-        // Parti -> Kendi İttifak/Birim Boş Kontenjan Slotları (Öncelikli) ve Genel İl Havuzu (Yedek)
-        for (let pIdx = 0; pIdx < P; pIdx++) {
-          const pid = activeMBParties[pIdx];
-          const ent = partyToEntity[pid];
-          const eid = ent ? ent.id : pid;
+    // 1. GEÇİŞ: Her birimin (ittifak veya tekil parti) kendi boş bakiye kontenjanlarını
+    //           2 MV -> 3 MV -> Diğerleri ve ittifak kota yakınlığı (yüksekten küçüğe) sırasıyla gez
+    const slotTasks = [];
+    for (const prov of provincesList) {
+      const pInfo = byProvinceEntity[prov.id];
+      const pp = byProvinceParty[prov.id];
+      const tier = getMilliBakiyeDistributionTier(prov.mv);
+      for (const ent of entityList) {
+        const cap = pp.entityOpenSlots[ent.id] || 0;
+        if (cap <= 0) continue;
+        const isMultiAll = ent.type === 'alliance' && ent.members.length > 1;
+        const allProxRaw = isMultiAll
+          ? (pp.allianceQuotaProximityRaw[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
+          : (pInfo.quotaProximity[ent.id] || 0);
+        const allRem = isMultiAll
+          ? (pp.allianceRemainderVotes[ent.id] ?? (pInfo.remainderVotes[ent.id] || 0))
+          : (pInfo.remainderVotes[ent.id] || 0);
 
-          for (let mIdx = 0; mIdx < M; mIdx++) {
-            const prov = tierProvs[mIdx];
-            const pInfo = byProvinceEntity[prov.id];
-            const pp = byProvinceParty[prov.id];
-            const isAllMember = Boolean(ent && ent.type === 'alliance' && ent.members.length > 1);
-            const partyProx = pp.quotaProximity[pid] || 0;
-            const allProx = isAllMember
-              ? (pp.allianceQuotaProximity[eid] ?? (pInfo.quotaProximity[eid] || 0))
-              : partyProx;
-            // Artık oy 0 ise bile o ilde partinin D'Hondt potansiyeline göre anlamlı küçük tie-breaker
-            const tieBreak =
-              pInfo.quota > 1e-9
-                ? Math.min(0.99, (pInfo.partyAbsVotes[pid] || 0) / ((pp.dCur[pid] + 1) * pInfo.quota))
-                : 0;
-            // Birincil: İttifak Kota Yakınlığı (0..1e9), İkincil: Parti Kota Yakınlığı (0..99.990)
-            const proxScore =
-              Math.round(allProx * 10000) * 100000 +
-              Math.round(partyProx * 9999) * 10 +
-              Math.round(tieBreak * 9);
+        slotTasks.push({
+          tier,
+          allProxRaw,
+          allRem,
+          prov,
+          ent,
+          cap,
+        });
+      }
+    }
 
-            // A) Kendi ittifakı/birimi için boş kontenjan olan il -> KESİN ÖNCELİK
-            const sn = slotNodes[`${prov.id}::${eid}`];
-            if (sn && sn.cap > 0) {
-              edges.push({
-                from: partyOffset + pIdx,
-                to: sn.nodeId,
-                cap: 1,
-                cost: -ALLIANCE_PRIORITY - proxScore,
-                meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: true, isOverflow: false, priorityTier: tier },
-              });
-              if (sn.cap > 1) {
-                edges.push({
-                  from: partyOffset + pIdx,
-                  to: sn.nodeId,
-                  cap: sn.cap - 1,
-                  cost: -ALLIANCE_PRIORITY + OVERFLOW_PENALTY - proxScore,
-                  meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: true, isOverflow: true, priorityTier: tier },
-                });
-              }
-            }
+    slotTasks.sort(
+      (a, b) =>
+        (a.tier - b.tier) ||
+        (Math.abs(b.allProxRaw - a.allProxRaw) > 1e-9 ? b.allProxRaw - a.allProxRaw : 0) ||
+        (b.allRem - a.allRem) ||
+        (a.prov.id - b.prov.id)
+    );
 
-            // B) Yedek (genel boş koltuk havuzu) -> sadece kendi ittifak kontenjanı yoksa kullanılır
-            edges.push({
-              from: partyOffset + pIdx,
-              to: provOffset + mIdx,
-              cap: 1,
-              cost: -proxScore,
-              meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: false, isOverflow: false, priorityTier: tier },
-            });
-            if (pp.finalOpenSeats > 1) {
-              edges.push({
-                from: partyOffset + pIdx,
-                to: provOffset + mIdx,
-                cap: pp.finalOpenSeats - 1,
-                cost: OVERFLOW_PENALTY - proxScore,
-                meta: { type: 'assign', pid, provId: prov.id, usedAllianceSlot: false, isOverflow: true, priorityTier: tier },
-              });
-            }
-          }
-        }
+    for (const task of slotTasks) {
+      const { prov, ent, cap, tier } = task;
+      for (let slotIdx = 0; slotIdx < cap; slotIdx++) {
+        if ((provRemainingOpen[prov.id] || 0) <= 0) break;
+        const candidates = ent.members.filter((m) => (remainingPartyMB[m] || 0) > 0);
+        if (candidates.length === 0) break;
+        const pick = pickLocalBestParty(prov, candidates);
+        if (!pick) break;
+        recordAssignment(prov, tier, pick, true);
+      }
+    }
 
-        const { adj } = solveMinCostMaxFlow(nodeCount, source, sink, edges);
+    // 2. GEÇİŞ (Yedek): Ekstrem overhang durumlarında hâlâ açık koltuk ve kalan parti hakkı varsa
+    for (let tier = 0; tier <= 2; tier++) {
+      const openInTier = provincesList.filter(
+        (prov) => (provRemainingOpen[prov.id] || 0) > 0 && getMilliBakiyeDistributionTier(prov.mv) === tier
+      );
+      if (openInTier.length === 0) continue;
 
-        for (let pIdx = 0; pIdx < P; pIdx++) {
-          const u = partyOffset + pIdx;
-          for (const edge of adj[u]) {
-            if (edge.flow > 0 && edge.meta && edge.meta.type === 'assign') {
-              const { pid, provId, usedAllianceSlot, isOverflow, priorityTier } = edge.meta;
-              const pInfo = byProvinceEntity[provId];
-              const pp = byProvinceParty[provId];
-              const ent = partyToEntity[pid];
-              const prov = PROVINCE_MAP[provId];
-              pp.s3Final[pid] += edge.flow;
-              remainingPartyMB[pid] -= edge.flow;
-
-              for (let k = 0; k < edge.flow; k++) {
-                const outRec = {
-                  partyId: pid,
-                  allianceId: ent && ent.type === 'alliance' ? ent.id : null,
-                  allianceName: ent && ent.type === 'alliance' ? ent.name : null,
-                  usedAllianceSlot: Boolean(usedAllianceSlot && ent && ent.type === 'alliance'),
-                  provId,
-                  plate: prov.plate,
-                  provName: prov.name,
-                  provMv: prov.mv,
-                  priorityTier,
-                  remVote: pp.remainderVotes[pid] || 0,
-                  quota: pInfo.quota || 0,
-                  proximity: pp.quotaProximity[pid] || 0,
-                  allianceRemVote: ent && ent.type === 'alliance'
-                    ? (pp.allianceRemainderVotes[ent.id] ?? (pInfo.remainderVotes[ent.id] || 0))
-                    : null,
-                  allianceProximity: ent && ent.type === 'alliance'
-                    ? (pp.allianceQuotaProximity[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
-                    : null,
-                  isOverflow,
-                };
-                pp.mbAssignments.push(outRec);
-                allAssignments.push(outRec);
-              }
-            }
-          }
+      for (const prov of openInTier) {
+        while ((provRemainingOpen[prov.id] || 0) > 0) {
+          const candidates = eligibleIds.filter((pid) => (remainingPartyMB[pid] || 0) > 0);
+          if (candidates.length === 0) break;
+          const pick = pickLocalBestParty(prov, candidates);
+          if (!pick) break;
+          recordAssignment(prov, tier, pick, false);
         }
       }
     }
@@ -1218,10 +1187,18 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
       ? rec.allianceProximity
       : rec.proximity;
 
+  const getPrimaryProxRaw = (rec) =>
+    rec.allianceProximityRaw !== null && rec.allianceProximityRaw !== undefined
+      ? rec.allianceProximityRaw
+      : getPrimaryProx(rec);
+
   allAssignments.sort(
     (a, b) =>
       ((a.priorityTier ?? 2) - (b.priorityTier ?? 2)) ||
-      (getPrimaryProx(b) - getPrimaryProx(a)) ||
+      (Math.abs(getPrimaryProxRaw(b) - getPrimaryProxRaw(a)) > 1e-9
+        ? getPrimaryProxRaw(b) - getPrimaryProxRaw(a)
+        : 0) ||
+      ((a.assignOrder ?? 0) - (b.assignOrder ?? 0)) ||
       (b.proximity - a.proximity) ||
       (b.remVote - a.remVote)
   );

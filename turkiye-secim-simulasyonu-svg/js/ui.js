@@ -1060,7 +1060,11 @@ function renderProvinceProof(res) {
           }
         </div>
         <div class="pt-1 border-t border-indigo-200/70">
-          <div class="text-[10.5px] font-bold text-indigo-900 mb-0.5">4. Aşama (SPFA) Atamaları:</div>
+          <div class="text-[10.5px] font-bold text-indigo-900 mb-0.5">${
+            sim.hasMultiMemberAlliance
+              ? '4. Aşama Bakiye Atamaları (İttifak Sıralı Yerel Seçim):'
+              : '4. Aşama (SPFA) Atamaları:'
+          }</div>
           <ul>${mbListHtml}</ul>
         </div>
         ${dedListHtml}
