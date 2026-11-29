@@ -19,13 +19,15 @@ const state = {
   mapLevel: 'province',   // 'province' (81 İl) | 'district' (973 İlçe Türkiye Geneli)
   showProvinceDistrictPanel: true, // Seçili ilin ilçe haritası ve verileri panelini göster
   selectedDistrictId: null,        // Seçili ilin ilçe haritasında aktif ilçe ID'si
-  districtMapMode: 'winner',       // 'winner' | 'flipped'
+  districtMapMode: 'winner',       // 'winner' | 'flipped' | 'party'
+  districtMapPartyId: 'akp',       // Tek parti ilçe haritasında seçili parti
   showDistrictLabels: true,        // İlçe adlarını seçili il haritasında göster
   districtDataVersion: 0,          // CSV/JSON ile dışarıdan 2023 verisi yüklendikçe artar
   ipfEnabled: true,       // IPF (RAS) ulusal dengeleme
   simSeed: 20230514,      // Deterministik PRNG tohumu
   drawCount: 0,
-  mapMode: 'winner',      // 'winner' | 'flipped'
+  mapMode: 'winner',      // 'winner' | 'flipped' | 'party'
+  mapPartyId: 'akp',      // Tek parti ana haritada seçili parti
   seatDotSize: 'md',      // 'off' | 'sm' | 'md' | 'lg'
   showLabels: false,
   mbTab: 'assigned',      // 'assigned' | 'deducted'

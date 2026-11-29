@@ -78,6 +78,52 @@ function setMapLevel(level) {
   }
 }
 
+function setMainMapParty(partyId) {
+  if (!PARTY_MAP[partyId]) return;
+  state.mapPartyId = partyId;
+  state.mapMode = 'party';
+  renderSummaryCards();
+  updateMapVisuals();
+  renderProvinceDetail();
+}
+
+function setDistrictMapParty(partyId) {
+  if (!PARTY_MAP[partyId]) return;
+  state.districtMapPartyId = partyId;
+  state.districtMapMode = 'party';
+  renderDistrictDemoPanel();
+}
+
+function focusPartyOnMaps(partyId) {
+  if (!PARTY_MAP[partyId]) return;
+  const alreadyFocused =
+    state.mapMode === 'party' &&
+    state.mapPartyId === partyId &&
+    state.districtMapMode === 'party' &&
+    state.districtMapPartyId === partyId;
+
+  if (alreadyFocused) {
+    state.mapMode = 'winner';
+    state.districtMapMode = 'winner';
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    showToast('Haritalar "Kazanan Parti" görünümüne döndürüldü.');
+    return;
+  }
+
+  state.mapMode = 'party';
+  state.mapPartyId = partyId;
+  state.districtMapMode = 'party';
+  state.districtMapPartyId = partyId;
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  showToast(`Haritalarda ${PARTY_MAP[partyId].short} oy dağılımı gösteriliyor.`);
+}
+
 function setShowProvinceDistrictPanel(visible, scrollIntoView = false) {
   state.showProvinceDistrictPanel = Boolean(visible);
   renderSummaryCards();
@@ -528,8 +574,40 @@ function bindAllEvents() {
       state.mapMode = btn.getAttribute('data-map-mode');
       renderSummaryCards();
       updateMapVisuals();
+      renderProvinceDetail();
     });
   });
+
+  // Tek parti oy dağılımı seçicileri ve hızlı parti rozetleri
+  const mapPartySel = document.getElementById('mapPartySelect');
+  if (mapPartySel) {
+    mapPartySel.addEventListener('change', (e) => setMainMapParty(e.target.value));
+  }
+  const distPartySel = document.getElementById('districtMapPartySelect');
+  if (distPartySel) {
+    distPartySel.addEventListener('change', (e) => setDistrictMapParty(e.target.value));
+  }
+  const mainLegendBar = document.getElementById('mapPartyLegendBar');
+  if (mainLegendBar) {
+    mainLegendBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-main-party-pick]');
+      if (btn) setMainMapParty(btn.getAttribute('data-main-party-pick'));
+    });
+  }
+  const distLegendBar = document.getElementById('districtPartyLegendBar');
+  if (distLegendBar) {
+    distLegendBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dist-party-pick]');
+      if (btn) setDistrictMapParty(btn.getAttribute('data-dist-party-pick'));
+    });
+  }
+  const natVoteGrid = document.getElementById('nationalVoteGrid');
+  if (natVoteGrid) {
+    natVoteGrid.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-national-party-card]');
+      if (card) focusPartyOnMaps(card.getAttribute('data-national-party-card'));
+    });
+  }
   document.getElementById('seatDotSizeSelect').addEventListener('change', (e) => {
     state.seatDotSize = e.target.value;
     updateMapVisuals();
@@ -565,6 +643,7 @@ function bindAllEvents() {
 function safeBoot() {
   try {
     buildPartyControlsOnce();
+    populateMapPartySelectorsOnce();
     bindAllEvents();
     initMapCanvas();
     recomputeAndRender();

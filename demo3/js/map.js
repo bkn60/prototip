@@ -32,6 +32,136 @@ function normalizeTrName(str) {
     .replace(/[^a-z0-9]/g, '');
 }
 
+/*************************************************************************
+ * 7B. TEK PARTİ OY DAĞILIMI (CHOROPLETH) RENK SKALASI VE İSTATİSTİKLERİ
+ *************************************************************************/
+function buildPartyColorScale(partyColor, minVal, maxVal) {
+  const baseHex = partyColor || '#334155';
+  const parsed = d3.color(baseHex);
+  const darkHex = parsed ? parsed.darker(0.65).formatHex() : baseHex;
+  const lightHex = d3.interpolateRgb('#f8fafc', baseHex)(0.18);
+  const interp = d3.interpolateRgbBasis(['#f8fafc', lightHex, baseHex, darkHex]);
+  const gradientCss = `linear-gradient(90deg, #f8fafc 0%, ${lightHex} 22%, ${baseHex} 68%, ${darkHex} 100%)`;
+
+  const span = maxVal - minVal;
+  const colorFor = (val) => {
+    const v = Math.max(0, Number(val) || 0);
+    if (maxVal <= 0.001) return '#f1f5f9';
+    if (span < 0.05) {
+      // Tüm bölgelerde oy eşitse (ör. yer tutucu ilçeler ve 0 belirsizlik) dengeli parti tonu ver
+      const uniformT = Math.min(0.82, Math.max(0.24, v / 55));
+      return interp(uniformT);
+    }
+    const t = Math.max(0, Math.min(1, (v - minVal) / span));
+    return interp(0.06 + t * 0.94);
+  };
+
+  return { colorFor, gradientCss, minVal, maxVal, isUniform: span < 0.05 };
+}
+
+function computeMainMapPartyStats(sim, partyId, isDistrictLevel) {
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  let minLabel = '—';
+  let maxLabel = '—';
+  let firstCount = 0;
+  let totalCount = 0;
+
+  if (isDistrictLevel) {
+    const demos = sim.districtDemos || {};
+    for (const pk of Object.keys(demos)) {
+      const dSim = demos[pk];
+      const provShort = dSim.provName || '';
+      for (const dist of dSim.districts || []) {
+        const res = dSim.districtResults[dist.id];
+        if (!res) continue;
+        totalCount += 1;
+        const val = res.simVotes[partyId] || 0;
+        if (res.winnerId === partyId) firstCount += 1;
+        if (val < minVal) {
+          minVal = val;
+          minLabel = `${dist.name} (${provShort})`;
+        }
+        if (val > maxVal) {
+          maxVal = val;
+          maxLabel = `${dist.name} (${provShort})`;
+        }
+      }
+    }
+  } else {
+    for (const prov of PROVINCES) {
+      const res = sim.provinceResults[prov.id];
+      if (!res) continue;
+      totalCount += 1;
+      const val = res.simVotes[partyId] || 0;
+      if (res.winnerId === partyId) firstCount += 1;
+      if (val < minVal) {
+        minVal = val;
+        minLabel = prov.name;
+      }
+      if (val > maxVal) {
+        maxVal = val;
+        maxLabel = prov.name;
+      }
+    }
+  }
+
+  if (!Number.isFinite(minVal)) minVal = 0;
+  if (!Number.isFinite(maxVal)) maxVal = 0;
+
+  return {
+    partyId,
+    party: PARTY_MAP[partyId] || PARTIES[0],
+    minVal,
+    maxVal,
+    minLabel,
+    maxLabel,
+    firstCount,
+    totalCount,
+    nationalPct: sim.weightedNational?.[partyId] || 0,
+    totalSeats: sim.seatsTotal?.[partyId] || 0,
+  };
+}
+
+function computeDistrictMapPartyStats(distSim, partyId) {
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  let minLabel = '—';
+  let maxLabel = '—';
+  let firstCount = 0;
+  const totalCount = distSim.districts ? distSim.districts.length : 0;
+
+  for (const dist of distSim.districts || []) {
+    const res = distSim.districtResults[dist.id];
+    if (!res) continue;
+    const val = res.simVotes[partyId] || 0;
+    if (res.winnerId === partyId) firstCount += 1;
+    if (val < minVal) {
+      minVal = val;
+      minLabel = dist.name;
+    }
+    if (val > maxVal) {
+      maxVal = val;
+      maxLabel = dist.name;
+    }
+  }
+
+  if (!Number.isFinite(minVal)) minVal = 0;
+  if (!Number.isFinite(maxVal)) maxVal = 0;
+
+  return {
+    partyId,
+    party: PARTY_MAP[partyId] || PARTIES[0],
+    minVal,
+    maxVal,
+    minLabel,
+    maxLabel,
+    firstCount,
+    totalCount,
+    provPct: distSim.weightedProvinceCheck?.[partyId] ?? distSim.provTargetVotes?.[partyId] ?? 0,
+  };
+}
+
 function initMapCanvas() {
   const svg = d3.select('#turkeyMapSvg');
   svg.attr('viewBox', mapRuntime.viewBox).attr('preserveAspectRatio', 'xMidYMid meet');
@@ -194,6 +324,12 @@ function updateMapVisuals() {
   const sim = state.sim;
   const isDistrictLevel = state.mapLevel === 'district';
   const badge = document.getElementById('mapStatusBadge');
+  const isPartyMode = state.mapMode === 'party';
+  const activePartyId = PARTY_MAP[state.mapPartyId] ? state.mapPartyId : PARTIES[0].id;
+  const partyStats = isPartyMode ? computeMainMapPartyStats(sim, activePartyId, isDistrictLevel) : null;
+  const partyScale = isPartyMode
+    ? buildPartyColorScale(partyStats.party.color, partyStats.minVal, partyStats.maxVal)
+    : null;
 
   if (isDistrictLevel) {
     buildNationalDistrictsLayerIfNeeded();
@@ -211,6 +347,9 @@ function updateMapVisuals() {
         const distSim = sim.districtDemos?.[pid];
         const res = distSim?.districtResults?.[did];
         if (!res) return '#e2e8f0';
+        if (isPartyMode) {
+          return partyScale.colorFor(res.simVotes[activePartyId] || 0);
+        }
         if (state.mapMode === 'flipped' && !res.flipped) {
           return '#e2e8f0';
         }
@@ -223,6 +362,9 @@ function updateMapVisuals() {
         const distSim = sim.districtDemos?.[pid];
         const res = distSim?.districtResults?.[did];
         if (!res) return 0.5;
+        if (isPartyMode) {
+          return 0.96;
+        }
         if (state.mapMode === 'flipped') {
           return res.flipped ? 0.94 : 0.42;
         }
@@ -258,8 +400,12 @@ function updateMapVisuals() {
       .raise();
 
     if (badge) {
-      const ds = sim.districtSummary;
-      badge.textContent = `973 İlçe Türkiye Haritası · ${ds ? ds.realDataProvinces : 1}/81 İl Gerçek 2023 · Yakınlaştırma: Fare Tekerleği`;
+      if (isPartyMode) {
+        badge.textContent = `973 İlçe · ${partyStats.party.short} Oy Dağılımı (%${partyStats.minVal.toFixed(1)} – %${partyStats.maxVal.toFixed(1)}) · Yakınlaştırma: Fare Tekerleği`;
+      } else {
+        const ds = sim.districtSummary;
+        badge.textContent = `973 İlçe Türkiye Haritası · ${ds ? ds.realDataProvinces : 1}/81 İl Gerçek 2023 · Yakınlaştırma: Fare Tekerleği`;
+      }
     }
   } else {
     mapRuntime.nationalDistrictsG.style('display', 'none');
@@ -274,6 +420,9 @@ function updateMapVisuals() {
         const pid = Number(this.getAttribute('data-prov-id'));
         const res = sim.provinceResults[pid];
         if (!res) return '#e2e8f0';
+        if (isPartyMode) {
+          return partyScale.colorFor(res.simVotes[activePartyId] || 0);
+        }
         if (state.mapMode === 'flipped' && !res.flipped) {
           return '#e2e8f0';
         }
@@ -284,6 +433,9 @@ function updateMapVisuals() {
         const pid = Number(this.getAttribute('data-prov-id'));
         const res = sim.provinceResults[pid];
         if (!res) return 0.5;
+        if (isPartyMode) {
+          return 0.96;
+        }
         if (state.mapMode === 'flipped') {
           return res.flipped ? 0.92 : 0.45;
         }
@@ -327,7 +479,9 @@ function updateMapVisuals() {
         const res = sim.provinceResults[prov.id];
 
         const seatsList = [];
-        const sortedParties = PARTIES.slice().sort((a, b) => (res.seats[b.id] || 0) - (res.seats[a.id] || 0));
+        const sortedParties = isPartyMode
+          ? PARTIES.filter((p) => p.id === activePartyId)
+          : PARTIES.slice().sort((a, b) => (res.seats[b.id] || 0) - (res.seats[a.id] || 0));
         for (const p of sortedParties) {
           const s1 = res.stage1Seats ? (res.stage1Seats[p.id] || 0) : (res.seats[p.id] || 0);
           const s3 = res.stage3Seats ? (res.stage3Seats[p.id] || 0) : 0;
@@ -361,11 +515,13 @@ function updateMapVisuals() {
         .attr('r', (d) => d.r)
         .attr('fill', (d) => d.color)
         .attr('stroke', (d) => (d.isMB ? '#0f172a' : '#ffffff'))
-        .attr('stroke-width', (d) => (d.isMB ? 1.65 : 0.95));
+        .attr('stroke-width', (d) => (d.isMB ? 1.65 : isPartyMode ? 1.3 : 0.95));
     }
 
     if (badge) {
-      badge.textContent = '81 İl Haritası · Yerel SVG (TR-adm1)';
+      badge.textContent = isPartyMode
+        ? `81 İl · ${partyStats.party.short} Oy Dağılımı (%${partyStats.minVal.toFixed(1)} – %${partyStats.maxVal.toFixed(1)})`
+        : '81 İl Haritası · Yerel SVG (TR-adm1)';
     }
   }
 
@@ -472,12 +628,41 @@ function showMapTooltip(event, provId) {
     ? `Tıklayarak <span class="text-amber-300 font-bold">${distSim.districts.length} ilçeli haritayı</span> ve hesaplama kanıtını açın`
     : 'Tıklayarak hesaplama kanıtını açın';
 
+  let partyFocusHtml = '';
+  if (state.mapMode === 'party' && PARTY_MAP[state.mapPartyId]) {
+    const fp = PARTY_MAP[state.mapPartyId];
+    const rankIdx = res.ranked.findIndex((r) => r.id === fp.id);
+    const rItem = rankIdx >= 0 ? res.ranked[rankIdx] : { val: 0, base: 0, diff: 0 };
+    const fSign = rItem.diff > 0.005 ? '+' : '';
+    const fDiffClr =
+      rItem.diff > 0.005 ? 'text-emerald-300' : rItem.diff < -0.005 ? 'text-rose-300' : 'text-slate-300';
+    const fSeats = res.seats[fp.id] || 0;
+    const fMb = res.stage3Seats ? (res.stage3Seats[fp.id] || 0) : 0;
+    const seatTxt = fMb > 0 ? `${fSeats} MV (+${fMb}MB)` : `${fSeats} MV`;
+    partyFocusHtml = `
+      <div class="mt-2 p-2 rounded-lg bg-slate-800/90 border border-slate-600/80 space-y-1 tabular-nums">
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 font-extrabold text-white">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${fp.color}"></span>
+            <span>${fp.short}</span>
+          </span>
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-700 text-slate-200">${rankIdx + 1}. Parti · ${seatTxt}</span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="text-base font-black text-white">%${rItem.val.toFixed(2)}</span>
+          <span class="text-[11px] font-semibold ${fDiffClr}">2023: %${rItem.base.toFixed(2)} (${fSign}${rItem.diff.toFixed(2)})</span>
+        </div>
+      </div>
+    `;
+  }
+
   tooltipEl.innerHTML = `
     <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/80">
       <div class="font-extrabold text-sm text-white">${prov.plate} ${prov.name}</div>
       <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${prov.mv} MV</span>
     </div>
     ${changeLine}
+    ${partyFocusHtml}
     <div class="mt-2 space-y-0.5">${top4Html}</div>
     ${allianceTipHtml}
     ${
@@ -595,6 +780,13 @@ function renderDistrictMap(distSim) {
   const baseStroke = Math.max(0.35, Math.min(1.4, vbScale * 0.0045));
   const selStroke = Math.max(0.85, Math.min(2.6, vbScale * 0.0095));
 
+  const isDistPartyMode = state.districtMapMode === 'party';
+  const distPartyId = PARTY_MAP[state.districtMapPartyId] ? state.districtMapPartyId : PARTIES[0].id;
+  const distPartyStats = isDistPartyMode ? computeDistrictMapPartyStats(distSim, distPartyId) : null;
+  const distPartyScale = isDistPartyMode
+    ? buildPartyColorScale(distPartyStats.party.color, distPartyStats.minVal, distPartyStats.maxVal)
+    : null;
+
   // İlçe dolgularını güncelle
   districtMapRuntime.districtsG
     .selectAll('path.district-path')
@@ -602,6 +794,9 @@ function renderDistrictMap(distSim) {
       const did = this.getAttribute('data-dist-id');
       const res = distSim.districtResults[did];
       if (!res) return '#e2e8f0';
+      if (isDistPartyMode) {
+        return distPartyScale.colorFor(res.simVotes[distPartyId] || 0);
+      }
       if (state.districtMapMode === 'flipped' && !res.flipped) {
         return '#e2e8f0';
       }
@@ -612,6 +807,9 @@ function renderDistrictMap(distSim) {
       const did = this.getAttribute('data-dist-id');
       const res = distSim.districtResults[did];
       if (!res) return 0.5;
+      if (isDistPartyMode) {
+        return 0.96;
+      }
       if (state.districtMapMode === 'flipped') {
         return res.flipped ? 0.94 : 0.45;
       }
@@ -708,6 +906,33 @@ function showDistrictTooltip(event, provId, distId, isNational = false) {
     })
     .join('');
 
+  const activeMode = isNational ? state.mapMode : state.districtMapMode;
+  const activePid = isNational ? state.mapPartyId : state.districtMapPartyId;
+  let partyFocusHtml = '';
+  if (activeMode === 'party' && PARTY_MAP[activePid]) {
+    const fp = PARTY_MAP[activePid];
+    const rankIdx = res.ranked.findIndex((r) => r.id === fp.id);
+    const rItem = rankIdx >= 0 ? res.ranked[rankIdx] : { val: 0, base: 0, diff: 0 };
+    const fSign = rItem.diff > 0.005 ? '+' : '';
+    const fDiffClr =
+      rItem.diff > 0.005 ? 'text-emerald-300' : rItem.diff < -0.005 ? 'text-rose-300' : 'text-slate-300';
+    partyFocusHtml = `
+      <div class="mt-2 p-2 rounded-lg bg-slate-800/90 border border-slate-600/80 space-y-1 tabular-nums">
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 font-extrabold text-white">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${fp.color}"></span>
+            <span>${fp.short}</span>
+          </span>
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-700 text-slate-200">${rankIdx + 1}. Parti</span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="text-base font-black text-white">%${rItem.val.toFixed(2)}</span>
+          <span class="text-[11px] font-semibold ${fDiffClr}">Baz: %${rItem.base.toFixed(2)} (${fSign}${rItem.diff.toFixed(2)})</span>
+        </div>
+      </div>
+    `;
+  }
+
   tooltipEl.innerHTML = `
     <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/80">
       <div class="min-w-0">
@@ -717,6 +942,7 @@ function showDistrictTooltip(event, provId, distId, isNational = false) {
       ${sourceBadge}
     </div>
     ${changeLine}
+    ${partyFocusHtml}
     <div class="mt-2 space-y-0.5">${top4Html}</div>
     <div class="mt-1.5 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400">
       ${isNational ? 'Tıklayarak bu ilin ilçe haritasını ve detaylarını açın' : 'Tıklayarak ilçe detay tablosunu seçin'}
