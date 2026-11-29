@@ -764,6 +764,18 @@ function renderMilliBakiyeInspector() {
               ? ' · Kendi İttifak Kontenjanı (Öncelikli)'
               : ' · Genel Boş Havuz'
             : '';
+          const prioHint =
+            a.provMv === 2
+              ? ' · 1. Öncelik (2 MV Bölgesi)'
+              : a.provMv === 3
+                ? ' · 2. Öncelik (3 MV Bölgesi)'
+                : '';
+          const prioBadge =
+            a.provMv === 2
+              ? `<span class="text-[9px] font-extrabold px-1 rounded ${isSelected ? 'bg-emerald-500/30 text-emerald-200' : 'bg-emerald-100 text-emerald-800'}">2MV</span>`
+              : a.provMv === 3
+                ? `<span class="text-[9px] font-extrabold px-1 rounded ${isSelected ? 'bg-sky-500/30 text-sky-200' : 'bg-sky-100 text-sky-800'}">3MV</span>`
+                : '';
           return `
             <button
               type="button"
@@ -773,10 +785,11 @@ function renderMilliBakiyeInspector() {
                   ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                   : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200'
               }"
-              title="${a.provName} · ${p.name}${a.allianceName ? ` (${a.allianceName})` : ''}${slotHint} · Artık Oy: ${Math.round(a.remVote).toLocaleString('tr-TR')} / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})"
+              title="${a.provName} (${a.provMv || ''} MV) · ${p.name}${a.allianceName ? ` (${a.allianceName})` : ''}${prioHint}${slotHint} · Artık Oy: ${Math.round(a.remVote).toLocaleString('tr-TR')} / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})"
             >
               <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-900" style="background:${p.color}"></span>
               <span class="font-bold">${a.provName}</span>
+              ${prioBadge}
               <span class="${isSelected ? 'text-slate-300' : 'text-slate-500'}">${p.short} ${allTag}</span>
               <span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-slate-800 text-indigo-300' : 'bg-indigo-50 text-indigo-800'}">%${(a.proximity * 100).toFixed(0)}</span>
             </button>
@@ -796,6 +809,18 @@ function renderMilliBakiyeInspector() {
       itemsHtml = filtered
         .map((d) => {
           const isSelected = d.provId === state.selectedProvinceId;
+          const prioHint =
+            d.provMv === 3
+              ? ' · 1. Eksiltme Önceliği (3 MV Bölgesi)'
+              : d.provMv === 2
+                ? ' · 2. Eksiltme Önceliği (2 MV Bölgesi)'
+                : '';
+          const prioBadge =
+            d.provMv === 3
+              ? `<span class="text-[9px] font-extrabold px-1 rounded ${isSelected ? 'bg-amber-500/30 text-amber-200' : 'bg-amber-100 text-amber-900'}">3MV</span>`
+              : d.provMv === 2
+                ? `<span class="text-[9px] font-extrabold px-1 rounded ${isSelected ? 'bg-orange-500/30 text-orange-200' : 'bg-orange-100 text-orange-900'}">2MV</span>`
+                : '';
           return `
             <button
               type="button"
@@ -805,10 +830,11 @@ function renderMilliBakiyeInspector() {
                   ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                   : 'bg-rose-50/50 hover:bg-rose-50 text-slate-800 border-rose-200'
               }"
-              title="${d.provName} · ${d.displayName} (${d.prevDirect}→${d.newDirect}) · Son Vekil Kota Marjı: ${d.lastSeatMargin.toFixed(3)}"
+              title="${d.provName} (${d.provMv || ''} MV) · ${d.displayName} (${d.prevDirect}→${d.newDirect})${prioHint} · Son Vekil Kota Marjı: ${d.lastSeatMargin.toFixed(3)}"
             >
               <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${d.displayColor}"></span>
               <span class="font-bold">${d.provName}</span>
+              ${prioBadge}
               <span class="${isSelected ? 'text-slate-300' : 'text-slate-600'}">${escapeHtml(d.displayName)} (${d.prevDirect}→${d.newDirect})</span>
               <span class="font-mono text-[10px] px-1 rounded bg-rose-100 text-rose-800">+${d.lastSeatMargin.toFixed(2)}Q</span>
             </button>
@@ -997,6 +1023,13 @@ function renderProvinceProof(res) {
         </div>
         <div class="text-[11px] text-indigo-900/90 tabular-nums space-y-0.5">
           <div>Direkt Dağıtılan: <strong>${res.stage1SeatsCount}</strong> · Boş Bakiye Havuzu: <strong>${res.openSeats}</strong></div>
+          ${
+            prov.mv === 2
+              ? '<div class="text-[10.5px] font-semibold text-emerald-800">Bölge Önceliği: 2 MV (Bakiye Dağıtımında 1., Eksiltmede 2. öncelik)</div>'
+              : prov.mv === 3
+                ? '<div class="text-[10.5px] font-semibold text-sky-800">Bölge Önceliği: 3 MV (Eksiltmede 1., Bakiye Dağıtımında 2. öncelik)</div>'
+                : ''
+          }
           ${
             lockedP
               ? `<div>Korumalı İl Birincisi: <strong>${lockedP.short}</strong> ${
