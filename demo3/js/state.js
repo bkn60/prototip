@@ -6,7 +6,23 @@
 // Varsayılan parti renklerini sıfırlama için sakla
 const DEFAULT_PARTY_COLORS = Object.fromEntries(PARTIES.map((p) => [p.id, p.color]));
 
+// Başlangıç Cumhurbaşkanlığı şablonu (js/presidential.js tarafından sağlanır)
+const INITIAL_PRES_DATA =
+  typeof clonePresidentialPreset === 'function'
+    ? clonePresidentialPreset('preset2023')
+    : { candidates: [], transfers: {}, nextCandSeq: 1 };
+
 const state = {
+  electionView: 'parliament', // 'parliament' | 'presidential'
+  presCandidates: INITIAL_PRES_DATA.candidates,
+  presTransfers: INITIAL_PRES_DATA.transfers,
+  nextPresCandSeq: INITIAL_PRES_DATA.nextCandSeq,
+  presStudioOpen: true,
+  presMapMode: 'winner',      // 'winner' | 'candidate'
+  presMapCandId: INITIAL_PRES_DATA.candidates[0]?.id || 'cand_1',
+  presDistMapMode: 'winner',  // 'winner' | 'candidate'
+  presDistMapCandId: INITIAL_PRES_DATA.candidates[0]?.id || 'cand_1',
+  presSim: null,
   targetVotes: { ...PRESETS.base2023 },
   selectedProvinceId: 34, // Varsayılan: İstanbul
   seatSystem: 'dhondt',   // 'dhondt' | 'milliBakiye'

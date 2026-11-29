@@ -181,6 +181,9 @@ function setPartyColor(partyId, hexColor, finalize = false) {
   if (finalize) {
     renderVoteGroupsUI();
     renderAlliancesUI();
+    if (state.electionView === 'presidential') {
+      renderPresidentialStudio();
+    }
   }
 }
 
@@ -260,6 +263,273 @@ function focusAllianceOnMaps(allianceId) {
   renderDistrictDemoPanel();
   renderProvinceDetail();
   showToast(`Haritalarda ${targetAll.name} oy dağılımı gösteriliyor.`);
+}
+
+/*************************************************************************
+ * 14A. CUMHURBAŞKANLIĞI SEÇİMİ AKSİYONLARI
+ *************************************************************************/
+function setElectionView(view) {
+  if (view !== 'parliament' && view !== 'presidential') return;
+  if (state.electionView === view) return;
+  state.electionView = view;
+  if (view === 'presidential' && !state.presSim && state.sim) {
+    state.presSim = runPresidentialSimulation(state.sim);
+  }
+  renderSummaryCards();
+  if (view === 'presidential') {
+    renderPresidentialStudio();
+  }
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  renderTableBody();
+}
+
+function recomputePresidentialOnly(activeTransferKey = null) {
+  if (!state.sim) return;
+  state.presSim = runPresidentialSimulation(state.sim);
+  if (state.electionView === 'presidential') {
+    renderPresidentialStudio(activeTransferKey);
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    renderTableBody();
+  }
+}
+
+function applyPresidentialPreset(presetKey) {
+  const data = clonePresidentialPreset(presetKey);
+  state.presCandidates = data.candidates;
+  state.presTransfers = data.transfers;
+  state.nextPresCandSeq = data.nextCandSeq;
+  state.presMapCandId = data.candidates[0]?.id || 'cand_1';
+  state.presDistMapCandId = data.candidates[0]?.id || 'cand_1';
+  recomputePresidentialOnly();
+  const label = PRESIDENTIAL_PRESETS[presetKey]?.label || presetKey;
+  showToast(`Cumhurbaşkanlığı şablonu yüklendi: ${label}`);
+}
+
+function addPresidentialCandidate(customName = '', directPartyId = '') {
+  const seq = state.nextPresCandSeq || state.presCandidates.length + 1;
+  const cleanParty = directPartyId && PARTY_MAP[directPartyId] ? directPartyId : null;
+  const defaultColor = cleanParty
+    ? PARTY_MAP[cleanParty].color
+    : PRESIDENTIAL_COLOR_PALETTE[(seq - 1) % PRESIDENTIAL_COLOR_PALETTE.length];
+  const defaultName = cleanParty ? `${PARTY_MAP[cleanParty].short} Adayı` : `Aday ${seq}`;
+  const name = String(customName || '').trim() || defaultName;
+  const newId = `cand_${seq}_${Date.now()}`;
+
+  // Aynı partinin başka bir direkt adayı varsa o aday partisiz yapılır
+  if (cleanParty) {
+    for (const c of state.presCandidates) {
+      if (c.directPartyId === cleanParty) c.directPartyId = null;
+    }
+  }
+
+  state.presCandidates.push({
+    id: newId,
+    name,
+    color: defaultColor,
+    directPartyId: cleanParty,
+  });
+  state.nextPresCandSeq = seq + 1;
+
+  for (const p of PARTIES) {
+    if (!state.presTransfers[p.id]) state.presTransfers[p.id] = {};
+    state.presTransfers[p.id][newId] = 0;
+  }
+
+  recomputePresidentialOnly();
+  showToast(`${name} aday olarak eklendi.`);
+}
+
+function deletePresidentialCandidate(candId) {
+  if (state.presCandidates.length <= 2) {
+    showToast('Cumhurbaşkanlığı simülasyonu için en az 2 aday gereklidir.');
+    return;
+  }
+  const target = state.presCandidates.find((c) => c.id === candId);
+  state.presCandidates = state.presCandidates.filter((c) => c.id !== candId);
+  for (const p of PARTIES) {
+    if (state.presTransfers[p.id]) {
+      delete state.presTransfers[p.id][candId];
+    }
+  }
+  if (state.presMapCandId === candId) {
+    state.presMapCandId = state.presCandidates[0]?.id || null;
+  }
+  if (state.presDistMapCandId === candId) {
+    state.presDistMapCandId = state.presCandidates[0]?.id || null;
+  }
+  recomputePresidentialOnly();
+  if (target) showToast(`${target.name} silindi.`);
+}
+
+function setPresidentialCandidateName(candId, newName) {
+  const target = state.presCandidates.find((c) => c.id === candId);
+  if (!target) return;
+  target.name = String(newName || '').trim() || target.name;
+  recomputePresidentialOnly();
+}
+
+function setPresidentialCandidateParty(candId, directPartyId) {
+  const target = state.presCandidates.find((c) => c.id === candId);
+  if (!target) return;
+  const cleanParty = directPartyId && PARTY_MAP[directPartyId] ? directPartyId : null;
+  if (cleanParty) {
+    for (const c of state.presCandidates) {
+      if (c.id !== candId && c.directPartyId === cleanParty) {
+        c.directPartyId = null;
+      }
+    }
+  }
+  target.directPartyId = cleanParty;
+  recomputePresidentialOnly();
+}
+
+function setPresidentialCandidateColor(candId, hexColor, finalize = false) {
+  const target = state.presCandidates.find((c) => c.id === candId);
+  if (!target || !/^#[0-9a-f]{6}$/i.test(String(hexColor || ''))) return;
+  target.color = hexColor.toUpperCase();
+
+  // Renk seçici penceresini kapatmadan tüm görselleri canlı güncelle
+  renderPresidentialTopCard();
+  renderMainMapPresLegend();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  renderTableBody();
+
+  if (finalize) {
+    renderPresidentialStudio();
+  }
+}
+
+function setPresidentialTransfer(partyId, candId, val) {
+  if (!PARTY_MAP[partyId]) return;
+  if (!state.presTransfers[partyId]) state.presTransfers[partyId] = {};
+  state.presTransfers[partyId][candId] = Math.max(0, Math.min(100, Number(val) || 0));
+  recomputePresidentialOnly(`${partyId}|${candId}`);
+}
+
+function normalizePresTransferRow(partyId) {
+  const row = state.presTransfers[partyId];
+  if (!row) return;
+  let sum = 0;
+  for (const c of state.presCandidates) {
+    sum += Math.max(0, Number(row[c.id]) || 0);
+  }
+  if (sum <= 1e-9) {
+    const directC = state.presCandidates.find((c) => c.directPartyId === partyId) || state.presCandidates[0];
+    for (const c of state.presCandidates) {
+      row[c.id] = directC && c.id === directC.id ? 100 : 0;
+    }
+  } else {
+    let running = 0;
+    for (let i = 0; i < state.presCandidates.length; i++) {
+      const c = state.presCandidates[i];
+      if (i === state.presCandidates.length - 1) {
+        row[c.id] = Number(Math.max(0, 100 - running).toFixed(1));
+      } else {
+        const v = Number(((Math.max(0, Number(row[c.id]) || 0) / sum) * 100).toFixed(1));
+        row[c.id] = v;
+        running += v;
+      }
+    }
+  }
+  recomputePresidentialOnly();
+}
+
+function normalizeAllPresTransfers() {
+  for (const p of PARTIES) {
+    const row = state.presTransfers[p.id] || (state.presTransfers[p.id] = {});
+    let sum = 0;
+    for (const c of state.presCandidates) {
+      sum += Math.max(0, Number(row[c.id]) || 0);
+    }
+    if (sum <= 1e-9) {
+      const directC = state.presCandidates.find((c) => c.directPartyId === p.id) || state.presCandidates[0];
+      for (const c of state.presCandidates) {
+        row[c.id] = directC && c.id === directC.id ? 100 : 0;
+      }
+    } else {
+      let running = 0;
+      for (let i = 0; i < state.presCandidates.length; i++) {
+        const c = state.presCandidates[i];
+        if (i === state.presCandidates.length - 1) {
+          row[c.id] = Number(Math.max(0, 100 - running).toFixed(1));
+        } else {
+          const v = Number(((Math.max(0, Number(row[c.id]) || 0) / sum) * 100).toFixed(1));
+          row[c.id] = v;
+          running += v;
+        }
+      }
+    }
+  }
+  recomputePresidentialOnly();
+  showToast("Tüm parti→aday dağıtım satırları %100'e dengelendi.");
+}
+
+function setMainPresMapMode(mode) {
+  if (mode !== 'winner' && mode !== 'candidate') return;
+  state.presMapMode = mode;
+  renderSummaryCards();
+  updateMapVisuals();
+  renderProvinceDetail();
+}
+
+function setMainPresMapCand(candId) {
+  if (!state.presSim?.candById?.[candId]) return;
+  state.presMapCandId = candId;
+  state.presMapMode = 'candidate';
+  renderSummaryCards();
+  updateMapVisuals();
+  renderProvinceDetail();
+}
+
+function setDistPresMapMode(mode) {
+  if (mode !== 'winner' && mode !== 'candidate') return;
+  state.presDistMapMode = mode;
+  renderDistrictDemoPanel();
+}
+
+function setDistPresMapCand(candId) {
+  if (!state.presSim?.candById?.[candId]) return;
+  state.presDistMapCandId = candId;
+  state.presDistMapMode = 'candidate';
+  renderDistrictDemoPanel();
+}
+
+function focusPresCandOnMaps(candId) {
+  const cand = state.presSim?.candById?.[candId];
+  if (!cand) return;
+  const already =
+    state.presMapMode === 'candidate' &&
+    state.presMapCandId === candId &&
+    state.presDistMapMode === 'candidate' &&
+    state.presDistMapCandId === candId;
+
+  if (already) {
+    state.presMapMode = 'winner';
+    state.presDistMapMode = 'winner';
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    renderProvinceDetail();
+    showToast('CB haritaları "Kazanan Aday" görünümüne döndürüldü.');
+    return;
+  }
+
+  state.presMapMode = 'candidate';
+  state.presMapCandId = candId;
+  state.presDistMapMode = 'candidate';
+  state.presDistMapCandId = candId;
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  showToast(`CB haritalarında ${cand.name} oy dağılımı gösteriliyor.`);
 }
 
 function setShowProvinceDistrictPanel(visible, scrollIntoView = false) {
@@ -521,7 +791,11 @@ function recomputeAndRender(activeInputPartyId = null) {
     state.allianceMode
   );
   state.sim = runSimulation();
+  state.presSim = typeof runPresidentialSimulation === 'function' ? runPresidentialSimulation(state.sim) : null;
   updatePartyControlsUI(activeInputPartyId);
+  if (state.electionView === 'presidential') {
+    renderPresidentialStudio();
+  }
   renderSummaryCards();
   updateMapVisuals();
   renderDistrictDemoPanel();
@@ -815,12 +1089,151 @@ function bindAllEvents() {
     state.tableFilter = e.target.value;
     renderTableBody();
   });
+
+  // Seçim türü geçişi (Milletvekili <-> Cumhurbaşkanlığı)
+  document.querySelectorAll('.election-view-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setElectionView(btn.getAttribute('data-election-view'));
+    });
+  });
+
+  // Cumhurbaşkanlığı şablonları, aç/kapa, aday ekle, tümünü dengele
+  document.querySelectorAll('.pres-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyPresidentialPreset(btn.getAttribute('data-pres-preset'));
+    });
+  });
+  const togglePresStudio = document.getElementById('togglePresStudioBtn');
+  if (togglePresStudio) {
+    togglePresStudio.addEventListener('click', () => {
+      state.presStudioOpen = !state.presStudioOpen;
+      renderPresidentialStudio();
+    });
+  }
+  const addPresBtn = document.getElementById('addPresCandBtn');
+  const newPresName = document.getElementById('newPresCandNameInput');
+  const newPresParty = document.getElementById('newPresCandPartySelect');
+  if (addPresBtn && newPresName) {
+    const doAdd = () => {
+      addPresidentialCandidate(newPresName.value, newPresParty ? newPresParty.value : '');
+      newPresName.value = '';
+      if (newPresParty) newPresParty.value = '';
+    };
+    addPresBtn.addEventListener('click', doAdd);
+    newPresName.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        doAdd();
+      }
+    });
+  }
+  const normAllPresBtn = document.getElementById('normalizeAllPresTransfersBtn');
+  if (normAllPresBtn) {
+    normAllPresBtn.addEventListener('click', normalizeAllPresTransfers);
+  }
+
+  // Aday kartları (event delegation: renk, isim, ana parti, sil)
+  const presCardsGrid = document.getElementById('presCandidatesGrid');
+  if (presCardsGrid) {
+    presCardsGrid.addEventListener('input', (e) => {
+      const colInp = e.target.closest('[data-pres-cand-color]');
+      if (colInp) {
+        setPresidentialCandidateColor(colInp.getAttribute('data-pres-cand-color'), colInp.value, false);
+      }
+    });
+    presCardsGrid.addEventListener('change', (e) => {
+      const colInp = e.target.closest('[data-pres-cand-color]');
+      if (colInp) {
+        setPresidentialCandidateColor(colInp.getAttribute('data-pres-cand-color'), colInp.value, true);
+        return;
+      }
+      const nameInp = e.target.closest('[data-pres-cand-name]');
+      if (nameInp) {
+        setPresidentialCandidateName(nameInp.getAttribute('data-pres-cand-name'), nameInp.value);
+        return;
+      }
+      const partySel = e.target.closest('[data-pres-cand-party]');
+      if (partySel) {
+        setPresidentialCandidateParty(partySel.getAttribute('data-pres-cand-party'), partySel.value);
+      }
+    });
+    presCardsGrid.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-pres-cand-delete]');
+      if (delBtn) {
+        deletePresidentialCandidate(delBtn.getAttribute('data-pres-cand-delete'));
+      }
+    });
+  }
+
+  // Parti -> Aday dağıtım matrisi (event delegation)
+  const presMatEl = document.getElementById('presTransferMatrixContainer');
+  if (presMatEl) {
+    presMatEl.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-pres-transfer]');
+      if (!inp) return;
+      const [pid, cid] = inp.getAttribute('data-pres-transfer').split('|');
+      setPresidentialTransfer(pid, cid, inp.value);
+    });
+    presMatEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pres-norm-row]');
+      if (btn) normalizePresTransferRow(btn.getAttribute('data-pres-norm-row'));
+    });
+  }
+
+  // CB Üst özet rozetleri -> haritada tek adaya odaklan
+  const presLegEl = document.getElementById('presLegend');
+  if (presLegEl) {
+    presLegEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pres-focus-cand]');
+      if (btn) focusPresCandOnMaps(btn.getAttribute('data-pres-focus-cand'));
+    });
+  }
+
+  // CB Ana Harita mod & aday seçicileri
+  document.querySelectorAll('.pres-map-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setMainPresMapMode(btn.getAttribute('data-pres-map-mode'));
+    });
+  });
+  const presMapSel = document.getElementById('presMapCandSelect');
+  if (presMapSel) {
+    presMapSel.addEventListener('change', (e) => setMainPresMapCand(e.target.value));
+  }
+  const mapPresLeg = document.getElementById('mapPresLegendBar');
+  if (mapPresLeg) {
+    mapPresLeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-main-pres-pick]');
+      if (!btn) return;
+      const val = btn.getAttribute('data-main-pres-pick');
+      if (val === 'winner') setMainPresMapMode('winner');
+      else setMainPresMapCand(val);
+    });
+  }
+
+  // CB İlçe Haritası mod & aday seçicileri
+  document.querySelectorAll('.pres-dist-map-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setDistPresMapMode(btn.getAttribute('data-pres-dist-map-mode'));
+    });
+  });
+  const presDistSel = document.getElementById('presDistCandSelect');
+  if (presDistSel) {
+    presDistSel.addEventListener('change', (e) => setDistPresMapCand(e.target.value));
+  }
+  const distPresLeg = document.getElementById('districtPresLegendBar');
+  if (distPresLeg) {
+    distPresLeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dist-pres-pick]');
+      if (btn) setDistPresMapCand(btn.getAttribute('data-dist-pres-pick'));
+    });
+  }
 }
 
 function safeBoot() {
   try {
     buildPartyControlsOnce();
     populateMapPartySelectorsOnce();
+    populatePresidentialStaticSelectorsOnce();
     bindAllEvents();
     initMapCanvas();
     recomputeAndRender();
