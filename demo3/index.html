@@ -120,7 +120,7 @@
             <span class="font-semibold">Ülke Geneli &amp; Aday Ataması:</span> Her partinin çıkan ülke geneli oyu, belirlenen yüzdelerle düz biçimde adaylara dağıtılarak adayların ulusal hedefleri bulunur. Her adayın en fazla bir ana (direkt) partisi olabilir veya aday partisiz olabilir; ancak <span class="font-semibold">her partinin mutlaka tek bir adayı</span> bulunur. Direkt adayı olmayan partilere önce <span class="font-semibold">ittifak ortaklarının direkt adayları</span> içinden en çok oy verdiği aday, yoksa tüm adaylar içinde en çok oy verdiği aday <span class="font-semibold">dolaylı aday</span> olarak atanır.
           </p>
           <p class="leading-relaxed">
-            <span class="font-semibold">İl / İlçe Katsayılı Dağıtım &amp; %10 Minimum Taban:</span> Bir bölgede kaynak parti <code class="px-1 bg-white rounded font-mono text-[11px]">p</code>'nin oylarından direkt partili diğer bir aday <code class="px-1 bg-white rounded font-mono text-[11px]">c</code>'ye (ana partisi <code class="px-1 bg-white rounded font-mono text-[11px]">q</code>) gidecek pay, yerel/ulusal güç katsayıları (<code class="px-1 bg-white rounded font-mono text-[11px]">kₚ = Vᵢ,ₚ/Nₚ</code>, <code class="px-1 bg-white rounded font-mono text-[11px]">k_q = Vᵢ,q/N_q</code>) ile <code class="px-1 bg-white rounded font-mono text-[11px]">100 · (k_q · w) / (k_q · w + kₚ · (100−w))</code> formülüyle hesaplanır; partisiz adaylara düz oran <code class="px-1 bg-white rounded font-mono text-[11px]">w</code> gider. Kaynak partinin kendi (direkt veya dolaylı) adayında kalan pay, ulusal oranın <span class="font-semibold">%10'unun</span> (<code class="px-1 bg-white rounded font-mono text-[11px]">w_kendi / 10</code>) altına düşerse bu minimum taban sabitlenip diğer paylar toplamı 100 olacak biçimde dengelenir. Son adımda 81 il sonuçları ulusal hedeflere, 973 ilçe sonuçları ise il CB sonuçlarına <span class="font-semibold">IPF (RAS)</span> ile dengelenir.
+            <span class="font-semibold">İl / İlçe Katsayılı Dağıtım &amp; %10 Minimum Taban:</span> Bir bölgede kaynak parti <code class="px-1 bg-white rounded font-mono text-[11px]">p</code>'nin oylarından direkt partili diğer bir aday <code class="px-1 bg-white rounded font-mono text-[11px]">c</code>'ye (ana partisi <code class="px-1 bg-white rounded font-mono text-[11px]">q</code>) gidecek pay, yerel/ulusal güç katsayıları (<code class="px-1 bg-white rounded font-mono text-[11px]">kₚ = Vᵢ,ₚ/Nₚ</code>, <code class="px-1 bg-white rounded font-mono text-[11px]">k_q = Vᵢ,q/N_q</code>) ile <code class="px-1 bg-white rounded font-mono text-[11px]">100 · (k_q · w) / (k_q · w + kₚ · (100−w))</code> formülüyle hesaplanır; partisiz adaylara düz oran <code class="px-1 bg-white rounded font-mono text-[11px]">w</code> gider. Kaynak partinin kendi (direkt veya dolaylı) adayında kalan pay, ulusal oranın <span class="font-semibold">%10'unun</span> (<code class="px-1 bg-white rounded font-mono text-[11px]">w_kendi / 10</code>) altına düşerse bu minimum taban sabitlenip diğer paylar toplamı 100 olacak biçimde dengelenir. Son adımda 81 il sonuçları ulusal hedeflere, 973 ilçe sonuçları ise il CB sonuçlarına <span class="font-semibold">IPF (RAS)</span> ile dengelenir. <span class="font-semibold">2. Tur Paneli:</span> İlk turdaki ilk iki aday için (1. turda %50 geçilse bile olası senaryo olarak) tüm 1. tur aday oyları düz oransal dağılımla iki finaliste aktarılır ve seçimin hangi turda kazanıldığı ayrıca belirtilir.
           </p>
         </div>
       </div>
@@ -287,6 +287,80 @@
           <div id="kpiPresProvinceWinners" class="mt-1.5 flex flex-wrap gap-1 text-[10.5px] font-bold tabular-nums">
             <!-- JS ile doldurulur -->
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUMHURBAŞKANLIĞI 2. TUR PANELİ (HER ZAMAN GÖRÜNÜR · İLK İKİ ADAY) -->
+    <section id="presidentialRunoffSection" class="hidden bg-white rounded-2xl border-2 border-indigo-200/90 p-4 shadow-xs space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <div class="space-y-0.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="presRunoffTitle" class="text-sm sm:text-base font-extrabold text-slate-900">
+              🗳️ 2. Tur Senaryosu &amp; Oy Dağıtımı
+            </h2>
+            <span id="presRunoffDecisionBadge" class="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-950 border border-indigo-200 tabular-nums">
+              —
+            </span>
+          </div>
+          <p id="presRunoffSubtitle" class="text-[11px] text-slate-500">
+            İlk turdaki ilk iki adayı kapsar; 1. turdaki aday oyları düz oransal olarak iki finaliste dağıtılır.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
+          <button id="toggleRunoffMapBtn" type="button" class="px-2.5 py-1 rounded-lg font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs">
+            🗺️ Haritada 2. Turu Göster
+          </button>
+          <button id="togglePresRunoffBodyBtn" type="button" class="px-2.5 py-1 rounded-lg font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition">
+            ▲ Dağıtımı Gizle
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. Turda %50 Geçildiyse Bilgilendirme Şeridi -->
+      <div id="presRunoffHypotheticalBanner" class="hidden px-3 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+        <!-- JS ile doldurulur -->
+      </div>
+
+      <!-- 2. Tur Başa Baş Karşılaştırma ve %50 Baraj Çubuğu (Her Zaman Görünür) -->
+      <div class="space-y-2">
+        <div id="presRunoffHeadToHead" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 tabular-nums">
+          <!-- JS ile doldurulur -->
+        </div>
+
+        <div class="relative pt-1">
+          <div id="presRunoffBar" class="w-full h-7 rounded-xl overflow-hidden flex bg-slate-100 border border-slate-200 shadow-inner">
+            <!-- JS ile doldurulur -->
+          </div>
+          <div class="absolute top-1 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 pointer-events-none" title="%50 Salt Çoğunluk">
+            <span class="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[9px] font-extrabold text-slate-700 bg-white px-1 rounded">%50</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. Tur Aday Oylarını 2. Tura Düz Oransal Dağıtma Kontrolleri -->
+      <div id="presRunoffBody" class="space-y-2.5 pt-1 border-t border-slate-100">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold text-slate-800">1. Tur Aday Oylarının 2. Tura Dağıtımı (Düz Oransal %)</span>
+          <div class="flex flex-wrap items-center gap-1 text-[10.5px]">
+            <button type="button" data-runoff-quick="50" class="px-2 py-0.5 rounded-md font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition">
+              50 / 50 Eşit
+            </button>
+            <button type="button" data-runoff-quick="65" class="px-2 py-0.5 rounded-md font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 transition">
+              1. Adaya (65/35)
+            </button>
+            <button type="button" data-runoff-quick="35" class="px-2 py-0.5 rounded-md font-bold bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 transition">
+              2. Adaya (35/65)
+            </button>
+            <button id="resetRunoffSharesBtn" type="button" class="px-2 py-0.5 rounded-md font-semibold bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 transition">
+              Sıfırla
+            </button>
+          </div>
+        </div>
+
+        <div id="presRunoffTransfersContainer" class="space-y-1.5">
+          <!-- JS ile doldurulur -->
         </div>
       </div>
     </section>
@@ -670,6 +744,15 @@
               </div>
 
               <div id="presMapModeControls" class="hidden inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-indigo-50 border border-indigo-200">
+                  <button type="button" data-pres-round-view="1" class="pres-round-view-btn px-2 py-1 rounded-md font-bold transition">
+                    1. Tur
+                  </button>
+                  <button type="button" data-pres-round-view="2" class="pres-round-view-btn px-2 py-1 rounded-md font-semibold transition">
+                    2. Tur
+                  </button>
+                </div>
+
                 <div class="inline-flex p-0.5 rounded-lg bg-violet-50 border border-violet-200">
                   <button type="button" data-pres-map-mode="winner" class="pres-map-mode-btn px-2 py-1 rounded-md font-bold transition">
                     Kazanan Aday
@@ -786,6 +869,15 @@
               </div>
 
               <div id="presDistMapModeControls" class="hidden inline-flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex p-0.5 rounded-lg bg-indigo-50 border border-indigo-200">
+                  <button type="button" data-pres-round-view="1" class="pres-round-view-btn px-2 py-1 rounded-md font-bold transition">
+                    1. Tur
+                  </button>
+                  <button type="button" data-pres-round-view="2" class="pres-round-view-btn px-2 py-1 rounded-md font-semibold transition">
+                    2. Tur
+                  </button>
+                </div>
+
                 <div class="inline-flex p-0.5 rounded-lg bg-violet-50 border border-violet-200">
                   <button type="button" data-pres-dist-map-mode="winner" class="pres-dist-map-mode-btn px-2 py-1 rounded-md font-bold transition">
                     Kazanan Aday
@@ -1046,14 +1138,14 @@
   <!-- 3. SİMÜLASYON MODÜLLERİ (BAĞIMLILIK SIRASIYLA)                        -->
   <!-- ===================================================================== -->
   <script src="js/data.js?v=11.1"></script>
-  <script src="js/presidential.js?v=11.4"></script>
+  <script src="js/presidential.js?v=11.5"></script>
   <script src="js/turkey-districts-data.js?v=11.2"></script>
-  <script src="js/state.js?v=11.4"></script>
+  <script src="js/state.js?v=11.5"></script>
   <script src="js/math.js?v=11.1"></script>
   <script src="js/engine.js?v=11.1"></script>
   <script src="js/turkey-map-data.js?v=11.1"></script>
-  <script src="js/map.js?v=11.4"></script>
-  <script src="js/ui.js?v=11.4"></script>
-  <script src="js/main.js?v=11.4"></script>
+  <script src="js/map.js?v=11.5"></script>
+  <script src="js/ui.js?v=11.5"></script>
+  <script src="js/main.js?v=11.5"></script>
 </body>
 </html>
