@@ -16,7 +16,7 @@
 
 
   <!-- Özel Stiller -->
-  <link rel="stylesheet" href="css/style.css?v=11.1" />
+  <link rel="stylesheet" href="css/style.css?v=11.3" />
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
 
@@ -262,8 +262,18 @@
 
         <!-- Parti Oy Kontrol Listesi -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 px-1">
-            <span>Parti Ulusal Hedef Oyları</span>
+          <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 px-1">
+            <div class="flex items-center gap-1.5">
+              <span>Parti Ulusal Hedef Oyları</span>
+              <button
+                id="resetPartyColorsBtn"
+                type="button"
+                class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 transition"
+                title="Tüm parti renklerini varsayılana döndür"
+              >
+                🎨 Renkleri Sıfırla
+              </button>
+            </div>
             <span>Baz → Hedef / Sim</span>
           </div>
           <div id="partyControlsList" class="space-y-2">
@@ -485,6 +495,9 @@
                 <button type="button" data-map-mode="party" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
                   Tek Parti
                 </button>
+                <button type="button" data-map-mode="alliance" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                  İttifak
+                </button>
               </div>
 
               <div id="mapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
@@ -534,6 +547,11 @@
             <!-- JS ile doldurulur -->
           </div>
 
+          <!-- İttifak Bazlı Harita Özeti & Hızlı Seçici (Sadece İttifak modunda görünür) -->
+          <div id="mapAllianceLegendBar" class="hidden mt-2.5 px-3 py-2.5 rounded-xl bg-amber-50/70 border border-amber-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
           <!-- 973 İlçe Ulusal Özet Şeridi (Sadece 973 İlçe TR modunda görünür) -->
           <div id="nationalDistrictSummaryBar" class="hidden mt-2.5 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <!-- JS ile doldurulur -->
@@ -567,6 +585,9 @@
                 </button>
                 <button type="button" data-district-map-mode="party" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
                   Tek Parti
+                </button>
+                <button type="button" data-district-map-mode="alliance" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                  İttifak
                 </button>
               </div>
 
@@ -610,6 +631,11 @@
 
           <!-- Seçili İl Tek Parti Oy Dağılımı Renk Skalası (Sadece Tek Parti modunda görünür) -->
           <div id="districtPartyLegendBar" class="hidden px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
+          <!-- Seçili İl İttifak Bazlı Harita Özeti & Hızlı Seçici (Sadece İttifak modunda görünür) -->
+          <div id="districtAllianceLegendBar" class="hidden px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
             <!-- JS ile doldurulur -->
           </div>
 
@@ -811,12 +837,12 @@
   <!-- ===================================================================== -->
   <script src="js/data.js?v=11.1"></script>
   <script src="js/turkey-districts-data.js?v=11.2"></script>
-  <script src="js/state.js?v=11.1"></script>
+  <script src="js/state.js?v=11.3"></script>
   <script src="js/math.js?v=11.1"></script>
   <script src="js/engine.js?v=11.1"></script>
   <script src="js/turkey-map-data.js?v=11.1"></script>
-  <script src="js/map.js?v=11.1"></script>
-  <script src="js/ui.js?v=11.1"></script>
-  <script src="js/main.js?v=11.1"></script>
+  <script src="js/map.js?v=11.3"></script>
+  <script src="js/ui.js?v=11.3"></script>
+  <script src="js/main.js?v=11.3"></script>
 </body>
 </html>
