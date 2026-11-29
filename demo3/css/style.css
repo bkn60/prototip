@@ -52,3 +52,11 @@ input[type='range'] {
   pointer-events: none;
   vector-effect: non-scaling-stroke;
 }
+
+/* Tek parti oy dağılımı (choropleth) renk skalası çubuğu */
+.party-scale-bar {
+  height: 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+}
