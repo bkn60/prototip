@@ -32,3 +32,12 @@ body {
 input[type='range'] {
   accent-color: #0f172a;
 }
+
+/* Demo ilçe haritası geçiş efektleri */
+.district-path {
+  transition: fill 200ms ease, stroke-width 140ms ease, filter 140ms ease, opacity 180ms ease;
+  cursor: pointer;
+}
+.district-path:hover {
+  filter: brightness(1.07);
+}
