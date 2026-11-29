@@ -1064,27 +1064,42 @@ function renderProvinceProof(res) {
     `);
   }
 
-  // Oransal Model & D'Hondt Özet Kanıtı
+  // Kayıp-Paylaşım Swing & İl Yarış Özet Kanıtı
   const top1 = res.ranked[0];
   const top2 = res.ranked[1];
   const p1 = PARTY_MAP[top1.id];
   const p2 = PARTY_MAP[top2.id];
   const gap = top1.val - top2.val;
+  const dropPool = res.provDropPool || 0;
+  const gainChips = !sim.hasMultiMemberVoteGroup
+    ? PARTIES.filter((p) => (sim.partyMeta[p.id]?.gainShare || 0) > 0.0005)
+        .sort((a, b) => sim.partyMeta[b.id].gainShare - sim.partyMeta[a.id].gainShare)
+        .slice(0, 4)
+        .map((p) => `${p.short}: %${(sim.partyMeta[p.id].gainShare * 100).toFixed(1)}`)
+        .join(' · ')
+    : '';
 
   htmlParts.push(`
     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-      <div class="font-bold text-slate-900">İl Yarış &amp; Model Özeti</div>
+      <div class="font-bold text-slate-900">İl Yarış &amp; Kayıp-Paylaşım Swing Özeti</div>
       <p class="text-[11px] text-slate-600 leading-relaxed tabular-nums">
         <strong>${prov.name}</strong> ilinde <strong>${p1.short}</strong> (%${top1.val.toFixed(2)}), en yakın rakibi
         <strong>${p2.short}</strong> (%${top2.val.toFixed(2)}) önünde <strong>+${gap.toFixed(2)} puan</strong> farkla 1. sırada.
         ${
+          dropPool > 0.005
+            ? `<br />Bu ilde ${sim.hasMultiMemberVoteGroup ? 'düşen grupların' : 'düşen partilerin'} bıraktığı toplam oy havuzu: <strong>${dropPool.toFixed(2)} puan</strong>${
+                gainChips ? ` (Artan payları: ${gainChips})` : ''
+              }.`
+            : ''
+        }
+        <br />${
           sim.hasMultiMemberVoteGroup
             ? sim.ipfApplied
-              ? `2 aşamalı grup dağılımı ve IPF dengelemesi (${sim.ipfStage1Iterations}+${sim.ipfStage2Iterations} iterasyon) uygulandı.`
-              : '2 aşamalı grup dağılımı (IPF kapalı) uygulandı.'
+              ? `2 aşamalı Kayıp-Paylaşım grup dağılımı + IPF (${sim.ipfStage1Iterations}+${sim.ipfStage2Iterations} iterasyon) uygulandı.`
+              : '2 aşamalı Kayıp-Paylaşım grup dağılımı (IPF kapalı) uygulandı.'
             : sim.ipfApplied
-              ? `IPF dengelemesi ${sim.ipfIterations} iterasyonda tamamlandı.`
-              : 'IPF kapalı olduğundan ham oransal dağılım kullanıldı.'
+              ? `Kayıp-Paylaşım Swing + IPF (${sim.ipfIterations} iterasyon) uygulandı.`
+              : 'Ham Kayıp-Paylaşım Swing dağılımı (IPF kapalı) uygulandı.'
         }
       </p>
     </div>

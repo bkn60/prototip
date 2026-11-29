@@ -1238,9 +1238,81 @@ function computeBaselineSeats(thresholdEnabled, seatSystem = 'dhondt', alliances
 }
 
 /*************************************************************************
- * 6. OY DAĞITIM GRUPLARI VE ANA SİMÜLASYON MOTORU
- *    (2 AŞAMALI HİYERARŞİK ORANSAL + DİRİCHLET + IPF + İTTİFAK + VEKİL)
+ * 6. KAYIP-PAYLAŞIM SWING, OY DAĞITIM GRUPLARI VE ANA SİMÜLASYON MOTORU
+ *    (2 AŞAMALI HİYERARŞİK KAYIP-PAYLAŞIM + DİRİCHLET + IPF + İTTİFAK)
  *************************************************************************/
+
+/**
+ * Kayıp-Paylaşım Swing Prosedürü (Loss-Redistribution Swing):
+ * - Baz oyuna göre düşenler (target < base):
+ *     oran r_k = target_k / base_k; ilde yeni oy = provBase_k * r_k
+ *     ilde düşen oy = provBase_k - yeni_oy (toplamı: il düşüş havuzu L_i)
+ * - Baz oyuna göre sabit kalanlar (target == base):
+ *     ilde yeni oy = provBase_k
+ * - Baz oyuna göre artanlar (target > base):
+ *     ülke geneli toplam artış G = sum(target_k - base_k) (= toplam düşüş D)
+ *     artan k'nın payı s_k = (target_k - base_k) / G
+ *     ilde yeni oy = provBase_k + L_i * s_k
+ */
+function applyLossRedistributionSwing(keys, nationalBase, nationalTarget, provBase) {
+  let totalDropNat = 0;
+  let totalGainNat = 0;
+  const diffs = {};
+  const ratios = {};
+
+  for (const k of keys) {
+    const b = Math.max(0, Number(nationalBase[k]) || 0);
+    const t = Math.max(0, Number(nationalTarget[k]) || 0);
+    const d = t - b;
+    diffs[k] = d;
+    if (d < -1e-9) {
+      totalDropNat += -d;
+      ratios[k] = b > 1e-9 ? t / b : 0;
+    } else if (d > 1e-9) {
+      totalGainNat += d;
+      ratios[k] = 1;
+    } else {
+      ratios[k] = 1;
+    }
+  }
+
+  const proj = {};
+  let provDropPool = 0;
+
+  // 1) Düşenleri kendi oranıyla (target/base) düşür ve ilin toplam düşüş havuzunu (L_i) topla
+  for (const k of keys) {
+    const pb = Math.max(0, Number(provBase[k]) || 0);
+    if (diffs[k] < -1e-9) {
+      const nv = pb * ratios[k];
+      proj[k] = nv;
+      provDropPool += pb - nv;
+    } else {
+      proj[k] = pb;
+    }
+  }
+
+  // 2) Artanlara, ilde düşen toplam oyun (L_i) kendi ulusal artış payı (Δ_k / G) kadarını ekle
+  const gainDenom = totalGainNat > 1e-9 ? totalGainNat : totalDropNat;
+  if (gainDenom > 1e-9 && provDropPool > 1e-9) {
+    for (const k of keys) {
+      if (diffs[k] > 1e-9) {
+        const share = diffs[k] / gainDenom;
+        proj[k] += provDropPool * share;
+      }
+    }
+  }
+
+  // Kayan nokta sapmasına karşı satır toplamını provBase toplamına hizala
+  const baseSum = keys.reduce((acc, k) => acc + Math.max(0, Number(provBase[k]) || 0), 0);
+  const outSum = keys.reduce((acc, k) => acc + (proj[k] || 0), 0);
+  if (baseSum > 1e-9 && outSum > 1e-9 && Math.abs(outSum - baseSum) > 1e-7) {
+    const sc = baseSum / outSum;
+    for (const k of keys) proj[k] *= sc;
+  }
+
+  return { proj, provDropPool, totalDropNat, totalGainNat };
+}
+
 function buildVoteGroups(voteGroupsInput, sampledNational) {
   const memberToVoteGroup = {};
   const customGroups = [];
@@ -1324,16 +1396,29 @@ function runSimulation() {
 
   // Parti bazında ulusal artış/azalış meta bilgileri
   const partyMeta = {};
+  const nationalBaseByParty = {};
   let totalNationalDrop = 0;
+  let totalNationalGain = 0;
   for (const p of PARTIES) {
+    nationalBaseByParty[p.id] = p.base;
     const diff = sampledNational[p.id] - p.base;
-    const ratio = p.base > 0.01 ? sampledNational[p.id] / p.base : 1;
-    if (diff < 0) totalNationalDrop += -diff;
-    partyMeta[p.id] = { base: p.base, target: sampledNational[p.id], diff, ratio };
+    const ratio = p.base > 1e-9 ? sampledNational[p.id] / p.base : 1;
+    if (diff < -1e-9) totalNationalDrop += -diff;
+    if (diff > 1e-9) totalNationalGain += diff;
+    partyMeta[p.id] = { base: p.base, target: sampledNational[p.id], diff, ratio, gainShare: 0 };
+  }
+  const natGainDenom = totalNationalGain > 1e-9 ? totalNationalGain : totalNationalDrop;
+  if (natGainDenom > 1e-9) {
+    for (const p of PARTIES) {
+      if (partyMeta[p.id].diff > 1e-9) {
+        partyMeta[p.id].gainShare = partyMeta[p.id].diff / natGainDenom;
+      }
+    }
   }
 
   // 3. Oy Dağıtım Gruplarını Oluştur (Grupsuz partiler tekil grup gibi işlenir)
   const voteGroupCtx = buildVoteGroups(state.voteGroups, sampledNational);
+  const allPartyIds = PARTIES.map((p) => p.id);
 
   let rawProvinceMatrix = {};
   let ipfApplied = false;
@@ -1342,31 +1427,20 @@ function runSimulation() {
   let ipfStage1Iterations = 0;
   let ipfStage2Iterations = 0;
   const groupBaseByProv = {};
+  const provDropPoolByProv = {};
+  const groupInternalDropByProv = {};
   let groupSimByProv = null;
 
   if (!voteGroupCtx.hasMultiMemberVoteGroup) {
-    // Tek aşamalı klasik oransal swing + il bazlı Dirichlet + IPF
+    // Tek aşamalı Kayıp-Paylaşım Swing + il bazlı Dirichlet + IPF
     for (const prov of PROVINCES) {
-      const proj = {};
-      let sumProj = 0;
-      for (const p of PARTIES) {
-        const baseV = prov.base[p.id] || 0;
-        const meta = partyMeta[p.id];
-        if (meta.target <= 1e-6) {
-          proj[p.id] = 0;
-          continue;
-        }
-        let val = baseV * meta.ratio;
-        if (meta.diff > 0 && baseV < 0.35) {
-          val += meta.diff * 0.12;
-        }
-        val = Math.max(0.01, val);
-        proj[p.id] = val;
-        sumProj += val;
-      }
-      for (const p of PARTIES) {
-        proj[p.id] = sumProj > 0 ? (proj[p.id] / sumProj) * 100 : 0;
-      }
+      const { proj, provDropPool } = applyLossRedistributionSwing(
+        allPartyIds,
+        nationalBaseByParty,
+        sampledNational,
+        prov.base
+      );
+      provDropPoolByProv[prov.id] = provDropPool;
       rawProvinceMatrix[prov.id] =
         state.uncertaintyProvince > 0
           ? sampleDirichletFromPct(proj, state.uncertaintyProvince, rng)
@@ -1383,40 +1457,31 @@ function runSimulation() {
     }
   } else {
     // =====================================================================
-    // 2 AŞAMALI HİYERARŞİK OY DAĞITIMI (GRUPLAR ARASI -> GRUP İÇİ)
+    // 2 AŞAMALI HİYERARŞİK KAYIP-PAYLAŞIM OY DAĞITIMI (GRUPLAR ARASI -> GRUP İÇİ)
     // =====================================================================
     const allGroups = voteGroupCtx.allGroups;
     const allGroupIds = allGroups.map((g) => g.id);
+    const groupBaseNational = Object.fromEntries(allGroups.map((g) => [g.id, g.base]));
     const groupTargetNational = Object.fromEntries(allGroups.map((g) => [g.id, g.target]));
 
-    // AŞAMA 1: Önce gruplar kendi aralarında hesaplanır ve her grubun ildeki oy oranı bulunur
+    // AŞAMA 1: Önce gruplar kendi aralarında Kayıp-Paylaşım Swing ile hesaplanır
     let groupMatrix = {};
     for (const prov of PROVINCES) {
       const gBase = {};
-      const gProj = {};
-      let sumGProj = 0;
-
       for (const g of allGroups) {
-        const b_ig = g.members.reduce((acc, pid) => acc + (prov.base[pid] || 0), 0);
-        gBase[g.id] = b_ig;
-        if (g.target <= 1e-6) {
-          gProj[g.id] = 0;
-          continue;
-        }
-        let val = b_ig * g.ratio;
-        if (g.diff > 0 && b_ig < 0.35) {
-          val += g.diff * 0.12;
-        }
-        val = Math.max(0.01, val);
-        gProj[g.id] = val;
-        sumGProj += val;
+        gBase[g.id] = g.members.reduce((acc, pid) => acc + (prov.base[pid] || 0), 0);
       }
 
-      for (const g of allGroups) {
-        gProj[g.id] = sumGProj > 0 ? (gProj[g.id] / sumGProj) * 100 : 0;
-      }
+      const { proj: gProj, provDropPool } = applyLossRedistributionSwing(
+        allGroupIds,
+        groupBaseNational,
+        groupTargetNational,
+        gBase
+      );
 
       groupBaseByProv[prov.id] = gBase;
+      provDropPoolByProv[prov.id] = provDropPool;
+      groupInternalDropByProv[prov.id] = {};
       groupMatrix[prov.id] =
         state.uncertaintyProvince > 0
           ? sampleDirichletFromKeys(gProj, allGroupIds, state.uncertaintyProvince, rng)
@@ -1433,7 +1498,7 @@ function runSimulation() {
 
     groupSimByProv = groupMatrix;
 
-    // AŞAMA 2: Her grubun kendi üyeleri arasında hesap yapılır ve sonuç grup toplamına dengelenir
+    // AŞAMA 2: Her çok üyeli grubun kendi içinde de Kayıp-Paylaşım Swing uygulanır
     for (const prov of PROVINCES) {
       rawProvinceMatrix[prov.id] = {};
     }
@@ -1448,6 +1513,14 @@ function runSimulation() {
         let subMatrix = {};
         const rowTotalsByProv = {};
 
+        // Grup içi ulusal baz ve hedef payları (%0..100 ölçeğinde)
+        const inBaseNat = {};
+        const inTargetNat = {};
+        for (const pid of g.members) {
+          inBaseNat[pid] = g.base > 1e-9 ? (PARTY_MAP[pid].base / g.base) * 100 : (100 / g.members.length);
+          inTargetNat[pid] = g.target > 1e-9 ? ((sampledNational[pid] || 0) / g.target) * 100 : 0;
+        }
+
         for (const prov of PROVINCES) {
           const G_ig = groupMatrix[prov.id][g.id] || 0;
           const b_ig = groupBaseByProv[prov.id][g.id] || 0;
@@ -1455,37 +1528,30 @@ function runSimulation() {
 
           if (G_ig <= 1e-9 || g.target <= 1e-9) {
             subMatrix[prov.id] = Object.fromEntries(g.members.map((pid) => [pid, 0]));
+            groupInternalDropByProv[prov.id][g.id] = 0;
             continue;
           }
 
-          const inGroupRaw = {};
-          let sumInG = 0;
+          // Grup içi il baz payları (%0..100 ölçeğinde)
+          const inProvBase = {};
           for (const pid of g.members) {
-            const pTarget = sampledNational[pid] || 0;
-            if (pTarget <= 1e-6) {
-              inGroupRaw[pid] = 0;
-              continue;
-            }
-            const beta_p = g.base > 1e-6 ? (PARTY_MAP[pid].base / g.base) : (1 / g.members.length);
-            const tau_p = pTarget / g.target;
-            const w_ip = b_ig > 1e-6 ? ((prov.base[pid] || 0) / b_ig) : beta_p;
-            const ratioInG = beta_p > 1e-6 ? (tau_p / beta_p) : 1;
-            let val = w_ip * ratioInG;
-            if (tau_p > beta_p && w_ip < 0.02) {
-              val += (tau_p - beta_p) * 0.12;
-            }
-            val = Math.max(1e-5, val);
-            inGroupRaw[pid] = val;
-            sumInG += val;
+            inProvBase[pid] = b_ig > 1e-9 ? ((prov.base[pid] || 0) / b_ig) * 100 : inBaseNat[pid];
           }
 
-          // Grup içi yüzde (0..100)
-          let inGroupPct = {};
-          for (const pid of g.members) {
-            inGroupPct[pid] = sumInG > 0 ? (inGroupRaw[pid] / sumInG) * 100 : 0;
+          let inGroupPct;
+          let internalDropPct = 0;
+          if (g.base <= 1e-9) {
+            inGroupPct = { ...inTargetNat };
+          } else {
+            const swingIn = applyLossRedistributionSwing(g.members, inBaseNat, inTargetNat, inProvBase);
+            inGroupPct = swingIn.proj;
+            internalDropPct = swingIn.provDropPool;
           }
 
-          // İl bazlı belirsizlik aktifse grup içi paylaşıma da hafif stokastik varyasyon ekle
+          // İldeki grup içi kayıp havuzu (puan cinsinden yaklaşık)
+          groupInternalDropByProv[prov.id][g.id] = G_ig * (internalDropPct / 100);
+
+          // İl bazlı belirsizlik aktifse grup içi paylaşıma da stokastik varyasyon ekle
           if (state.uncertaintyProvince > 0) {
             inGroupPct = sampleDirichletFromKeys(inGroupPct, g.members, state.uncertaintyProvince, rng);
           }
@@ -1570,6 +1636,7 @@ function runSimulation() {
           basePct,
           simPct,
           diffPct: simPct - basePct,
+          internalDropPts: groupInternalDropByProv[prov.id] ? (groupInternalDropByProv[prov.id][g.id] || 0) : 0,
           memberBase,
           memberSim,
         });
@@ -1598,6 +1665,7 @@ function runSimulation() {
       mbQuotaProximity: null,
       mbAssignments: [],
       mbDeductionRecords: [],
+      provDropPool: provDropPoolByProv[prov.id] || 0,
       allianceBreakdown: [],
       voteGroupBreakdown,
     };
@@ -1728,6 +1796,7 @@ function runSimulation() {
     normTarget,
     totalWeightedVotes: totalWeightedSum,
     totalNationalDrop,
+    totalNationalGain,
     partyMeta,
     isStochastic,
     sampledNational,
