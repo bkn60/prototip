@@ -34,7 +34,7 @@
             Türkiye Seçim Simülasyonu
           </h1>
           <p class="text-[11px] sm:text-xs text-slate-500 truncate">
-            2023 Bazlı Oransal &amp; 2 Aşamalı Grup Modeli · Dirichlet + IPF · İttifak Sistemi · D'Hondt &amp; Milli Bakiye
+            2023 Bazlı Kayıp-Paylaşım Swing &amp; 2 Aşamalı Grup Modeli · Dirichlet + IPF · İttifak Sistemi · D'Hondt &amp; Milli Bakiye
           </p>
         </div>
       </div>
@@ -62,9 +62,9 @@
     <div id="methodologyDrawer" class="hidden border-t border-slate-200 bg-slate-50/90">
       <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs text-slate-700">
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-          <div class="font-bold text-slate-900">1. 2023 Bazlı Oransal Model (Swing)</div>
+          <div class="font-bold text-slate-900">1. 2023 Bazlı Kayıp-Paylaşım Modeli (Swing)</div>
           <p class="leading-relaxed">
-            81 ilin 14 Mayıs 2023 genel seçim oranları temel alınır. Ulusal oy hedeflerindeki artış/azalış oranları her ilin yerel sosyolojisi korunarak yansıtılır; ardından iller %100'e normalize edilir.
+            Ulusal baz oyuna göre <span class="font-semibold">düşen</span> her parti tüm illerde aynı oranda (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">hedef / baz</code>, örn. 20/25 = 0,8 → %20 düşüş) geriler. Her ilde düşen partilerin bıraktığı toplam oy havuzu (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Lᵢ</code>), <span class="font-semibold">artan</span> partilere ulusal artış payları (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Δₚ / toplam düşüş</code>) oranında eklenir.
           </p>
         </div>
 
@@ -90,9 +90,9 @@
         </div>
 
         <div class="bg-white p-3.5 rounded-xl border border-teal-200 bg-teal-50/30 md:col-span-2 xl:col-span-4 space-y-1.5">
-          <div class="font-bold text-teal-950">5. Oy Dağıtım Grupları (2 Aşamalı Hiyerarşik İl Dağıtımı)</div>
+          <div class="font-bold text-teal-950">5. Oy Dağıtım Grupları (2 Aşamalı Kayıp-Paylaşım Dağıtımı)</div>
           <p class="leading-relaxed">
-            Oy Dağıtım Grupları, ittifaklardan farklı olarak <span class="font-semibold">seçim sistemini (baraj veya vekil havuzunu) değil</span>, ulusal hedeflerin 81 ile nasıl dağıtılacağını belirler. (1) Önce oluşturulan gruplar ve grupsuz tekil partiler kendi aralarında yarıştırılarak her grubun her ildeki toplam oy oranı (<code class="px-1 bg-white rounded font-mono text-[11px]">Gᵢ,g</code>) hesaplanır ve IPF açıksa ulusal grup hedeflerine dengelenir. (2) Ardından her grubun kendi içindeki partiler, kendi il oranları ve ulusal hedefleriyle yeniden hesaplanarak o ildeki <span class="font-semibold">grup toplamına uyacak şekilde</span> dengelenir. Böylece örneğin aynı bloktaki bir partiden düşen oylar, başka bloklara sızmak yerine öncelikle kendi grubu içinde yer değiştirir.
+            Oy Dağıtım Grupları, ittifaklardan farklı olarak <span class="font-semibold">seçim sistemini (baraj veya vekil havuzunu) değil</span>, ulusal hedeflerin 81 ile nasıl dağıtılacağını belirler. (1) Önce gruplar ve grupsuz tekil partiler arasında aynı <span class="font-semibold">Kayıp-Paylaşım Swing</span> prosedürü uygulanır: düşen gruplar <code class="px-1 bg-white rounded font-mono text-[11px]">hedef / baz</code> oranında küçülür, ilde bıraktıkları toplam oy artan gruplara ulusal artış paylarıyla eklenir (<code class="px-1 bg-white rounded font-mono text-[11px]">Gᵢ,g</code>). (2) Ardından her çok üyeli grubun kendi içinde de aynı Kayıp-Paylaşım prosedürü grup içi paylar üzerinden uygulanır: grup içinde payı düşen partilerin bıraktığı oylar öncelikle aynı grupta yükselen partilere aktarılır.
           </p>
         </div>
 
