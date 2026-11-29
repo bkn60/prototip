@@ -906,6 +906,8 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
           remVote: rec.remVote,
           quota: rec.quota,
           proximity: rec.proximity,
+          allianceRemVote: null,
+          allianceProximity: null,
           isOverflow: rec.isOverflow,
         };
         pp.mbAssignments.push(outRec);
@@ -1075,6 +1077,8 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
                   remVote: pp.remainderVotes[pid] || 0,
                   quota: pInfo.quota || 0,
                   proximity: pp.quotaProximity[pid] || 0,
+                  allianceRemVote: ent && ent.type === 'alliance' ? (pInfo.remainderVotes[ent.id] || 0) : null,
+                  allianceProximity: ent && ent.type === 'alliance' ? (pInfo.quotaProximity[ent.id] || 0) : null,
                   isOverflow,
                 };
                 pp.mbAssignments.push(outRec);
@@ -1145,6 +1149,8 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
         macroDirectSeats: pInfo.s1[ent.id] || 0,
         macroOpenSlots: pp.entityOpenSlots[ent.id] || 0,
         deductedSeats: pInfo.ded[ent.id] || 0,
+        remVote: pInfo.remainderVotes[ent.id] || 0,
+        quotaProximity: pInfo.quotaProximity[ent.id] || 0,
         memberSeats: memberSeatsObj,
         memberDirectSeats: memberDirectObj,
         memberMBSeats: memberMBObj,

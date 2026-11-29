@@ -776,6 +776,13 @@ function renderMilliBakiyeInspector() {
               : a.provMv === 3
                 ? `<span class="text-[9px] font-extrabold px-1 rounded ${isSelected ? 'bg-sky-500/30 text-sky-200' : 'bg-sky-100 text-sky-800'}">3MV</span>`
                 : '';
+          const hasAllProx = a.allianceProximity !== null && a.allianceProximity !== undefined;
+          const allProxBadge = hasAllProx
+            ? `<span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-amber-500/30 text-amber-200' : 'bg-amber-100 text-amber-900'}" title="${escapeHtml(a.allianceName)} Kota Yakınlığı">İtt %${(a.allianceProximity * 100).toFixed(0)}</span>`
+            : '';
+          const proxTitle = hasAllProx
+            ? `Parti Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)}) · İttifak Artık: ${Math.round(a.allianceRemVote || 0).toLocaleString('tr-TR')} (%${(a.allianceProximity * 100).toFixed(1)}) / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')}`
+            : `Artık Oy: ${Math.round(a.remVote).toLocaleString('tr-TR')} / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})`;
           return `
             <button
               type="button"
@@ -785,13 +792,14 @@ function renderMilliBakiyeInspector() {
                   ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                   : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200'
               }"
-              title="${a.provName} (${a.provMv || ''} MV) · ${p.name}${a.allianceName ? ` (${a.allianceName})` : ''}${prioHint}${slotHint} · Artık Oy: ${Math.round(a.remVote).toLocaleString('tr-TR')} / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})"
+              title="${a.provName} (${a.provMv || ''} MV) · ${p.name}${a.allianceName ? ` (${a.allianceName})` : ''}${prioHint}${slotHint} · ${proxTitle}"
             >
               <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-900" style="background:${p.color}"></span>
               <span class="font-bold">${a.provName}</span>
               ${prioBadge}
               <span class="${isSelected ? 'text-slate-300' : 'text-slate-500'}">${p.short} ${allTag}</span>
-              <span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-slate-800 text-indigo-300' : 'bg-indigo-50 text-indigo-800'}">%${(a.proximity * 100).toFixed(0)}</span>
+              <span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-slate-800 text-indigo-300' : 'bg-indigo-50 text-indigo-800'}" title="Parti Kota Yakınlığı">${hasAllProx ? 'P ' : ''}%${(a.proximity * 100).toFixed(0)}</span>
+              ${allProxBadge}
             </button>
           `;
         })
@@ -947,6 +955,10 @@ function renderProvinceProof(res) {
           isMB && ab.macroOpenSlots > 0
             ? `<span class="text-[10px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">Boş Kontenjan: ${ab.macroOpenSlots}</span>`
             : '';
+        const allProxPill =
+          isMB && ab.quotaProximity !== undefined && ab.quotaProximity !== null
+            ? `<span class="text-[10px] font-mono font-semibold text-amber-900 bg-white border border-amber-200 px-1.5 py-0.5 rounded" title="İttifak Artık Oy: ${Math.round(ab.remVote || 0).toLocaleString('tr-TR')}">Kota %${(ab.quotaProximity * 100).toFixed(1)}</span>`
+            : '';
 
         return `
           <li class="py-1.5 border-b border-amber-100 last:border-0 tabular-nums space-y-1">
@@ -955,7 +967,8 @@ function renderProvinceProof(res) {
                 <span class="w-2.5 h-2.5 rounded-full" style="background:${ab.color}"></span>
                 ${escapeHtml(ab.name)} (%${ab.votePct.toFixed(2)})
               </span>
-              <div class="flex items-center gap-1">
+              <div class="flex items-center gap-1 flex-wrap justify-end">
+                ${allProxPill}
                 ${slotBadge}
                 <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-mono text-[10.5px]">${ab.totalSeats} MV</span>
               </div>
@@ -988,14 +1001,18 @@ function renderProvinceProof(res) {
               const slotTag = a.usedAllianceSlot
                 ? `<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">İttifak Kont.</span>`
                 : '';
+              const hasAllProx = a.allianceProximity !== null && a.allianceProximity !== undefined;
+              const proxDetailHtml = hasAllProx
+                ? `Parti: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)}) <span class="text-amber-800 font-bold">· İtt: %${(a.allianceProximity * 100).toFixed(1)}</span>`
+                : `Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)} Kota)`;
               return `
                 <li class="flex items-center justify-between gap-1 text-[11px] py-0.5 tabular-nums">
                   <span class="inline-flex items-center gap-1 font-bold text-indigo-950">
                     <span class="w-2 h-2 rounded-full" style="background:${p.color}"></span>
                     ${p.short}${a.allianceName ? ` (${escapeHtml(a.allianceName)})` : ''} ${slotTag}
                   </span>
-                  <span class="font-mono text-[10px] text-indigo-800">
-                    Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)} Kota)
+                  <span class="font-mono text-[10px] text-indigo-800 text-right">
+                    ${proxDetailHtml}
                   </span>
                 </li>
               `;
