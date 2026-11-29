@@ -1,0 +1,43 @@
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+/* İnce özel kaydırma çubuğu */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 9999px;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+/* Harita il geçiş efektleri */
+.province-path {
+  transition: fill 220ms ease, stroke-width 150ms ease, filter 150ms ease, opacity 200ms ease;
+  cursor: pointer;
+}
+.province-path:hover {
+  filter: brightness(1.06);
+}
+/* Range slider ince görünüm */
+input[type='range'] {
+  accent-color: #0f172a;
+}
+
+/* Demo ilçe haritası geçiş efektleri */
+.district-path {
+  transition: fill 200ms ease, stroke-width 140ms ease, filter 140ms ease, opacity 180ms ease;
+  cursor: pointer;
+}
+.district-path:hover {
+  filter: brightness(1.07);
+}
