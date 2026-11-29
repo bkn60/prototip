@@ -16,7 +16,7 @@
 
 
   <!-- Özel Stiller -->
-  <link rel="stylesheet" href="css/style.css?v=11.0" />
+  <link rel="stylesheet" href="css/style.css?v=11.1" />
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col">
 
@@ -482,6 +482,16 @@
                 <button type="button" data-map-mode="flipped" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
                   Değişenler
                 </button>
+                <button type="button" data-map-mode="party" class="map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                  Tek Parti
+                </button>
+              </div>
+
+              <div id="mapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
+                <span id="mapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                <select id="mapPartySelect" aria-label="Haritada gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                  <!-- JS ile doldurulur -->
+                </select>
               </div>
 
               <select id="seatDotSizeSelect" class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-700 focus:outline-none">
@@ -519,6 +529,11 @@
             </div>
           </div>
 
+          <!-- Tek Parti Oy Dağılımı Renk Skalası & Hızlı Seçici (Sadece Tek Parti modunda görünür) -->
+          <div id="mapPartyLegendBar" class="hidden mt-2.5 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
           <!-- 973 İlçe Ulusal Özet Şeridi (Sadece 973 İlçe TR modunda görünür) -->
           <div id="nationalDistrictSummaryBar" class="hidden mt-2.5 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-[11px] text-indigo-950 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <!-- JS ile doldurulur -->
@@ -550,6 +565,16 @@
                 <button type="button" data-district-map-mode="flipped" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
                   Değişenler
                 </button>
+                <button type="button" data-district-map-mode="party" class="district-map-mode-btn px-2 py-1 rounded-md font-semibold transition">
+                  Tek Parti
+                </button>
+              </div>
+
+              <div id="districtMapPartySelectWrap" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-slate-300 shadow-xs">
+                <span id="districtMapPartySelectDot" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:#F59E0B"></span>
+                <select id="districtMapPartySelect" aria-label="İlçe haritasında gösterilecek parti" class="bg-transparent py-0.5 font-bold text-slate-800 focus:outline-none cursor-pointer">
+                  <!-- JS ile doldurulur -->
+                </select>
               </div>
               <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-700 cursor-pointer select-none">
                 <input id="showDistrictLabelsToggle" type="checkbox" checked class="rounded border-slate-300 text-slate-900" />
@@ -580,6 +605,11 @@
 
           <!-- Özet ve İl Uyumlama (IPF) Bilgi Çubuğu -->
           <div id="districtDemoStatsBar" class="px-2.5 py-1.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[10.5px] text-amber-950 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <!-- JS ile doldurulur -->
+          </div>
+
+          <!-- Seçili İl Tek Parti Oy Dağılımı Renk Skalası (Sadece Tek Parti modunda görünür) -->
+          <div id="districtPartyLegendBar" class="hidden px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/90 text-[11px] text-slate-800 space-y-2 tabular-nums">
             <!-- JS ile doldurulur -->
           </div>
 
@@ -779,14 +809,14 @@
   <!-- ===================================================================== -->
   <!-- 3. SİMÜLASYON MODÜLLERİ (BAĞIMLILIK SIRASIYLA)                        -->
   <!-- ===================================================================== -->
-  <script src="js/data.js?v=11.0"></script>
-  <script src="js/turkey-districts-data.js?v=11.0"></script>
-  <script src="js/state.js?v=11.0"></script>
-  <script src="js/math.js?v=11.0"></script>
-  <script src="js/engine.js?v=11.0"></script>
-  <script src="js/turkey-map-data.js?v=11.0"></script>
-  <script src="js/map.js?v=11.0"></script>
-  <script src="js/ui.js?v=11.0"></script>
-  <script src="js/main.js?v=11.0"></script>
+  <script src="js/data.js?v=11.1"></script>
+  <script src="js/turkey-districts-data.js?v=11.1"></script>
+  <script src="js/state.js?v=11.1"></script>
+  <script src="js/math.js?v=11.1"></script>
+  <script src="js/engine.js?v=11.1"></script>
+  <script src="js/turkey-map-data.js?v=11.1"></script>
+  <script src="js/map.js?v=11.1"></script>
+  <script src="js/ui.js?v=11.1"></script>
+  <script src="js/main.js?v=11.1"></script>
 </body>
 </html>
