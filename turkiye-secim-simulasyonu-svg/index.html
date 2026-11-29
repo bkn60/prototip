@@ -78,14 +78,14 @@
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1.5">
           <div class="font-bold text-slate-900">3. D'Hondt &amp; Milli Bakiye (1.–3. Aşamalar)</div>
           <p class="leading-relaxed">
-            Milli Bakiye modunda: (1) 600 MV ülke geneli D'Hondt hedefi bulunur, (2) İl kotası (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Qᵢ</code>) ile direkt vekiller ve il birincisine korumalı garanti verilir, (3) Hedefi aşan partilerden en düşük kota marjıyla eksiltme yapılır.
+            Milli Bakiye modunda: (1) 600 MV ülke geneli D'Hondt hedefi bulunur, (2) İl kotası (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Qᵢ</code>) ile direkt vekiller ve il birincisine korumalı garanti verilir, (3) Hedefi aşan partilerden eksiltme yapılırken önce <span class="font-semibold">3 MV</span>, sonra <span class="font-semibold">2 MV</span>, ardından diğer bölgelerde en düşük kota marjıyla eksiltme uygulanır.
           </p>
         </div>
 
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-          <div class="font-bold text-slate-900">4. &amp; 5. Aşama: Optimal İl Dağıtımı (SPFA)</div>
+          <div class="font-bold text-slate-900">4. &amp; 5. Aşama: Kademeli Optimal İl Dağıtımı (SPFA)</div>
           <p class="leading-relaxed">
-            <span class="font-semibold">4. Aşama (Bakiye Vekillerinin İllere Optimal Dağıtımı):</span> Ülke hedefine ulaşamayan partilerin kalan hakları (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">bₚ = Fₚ - D'ₚ</code>), boş koltuğu bulunan illere Minimum Maliyetli Maksimum Akış (SPFA) ile toplam <span class="font-semibold">Kota Yakınlığı</span> (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Σ Rᵢ,ₚ / Qᵢ</code>) maksimize edilerek dağıtılır.
+            <span class="font-semibold">4. Aşama (Bakiye Vekillerinin İllere Optimal Dağıtımı):</span> Ülke hedefine ulaşamayan partilerin kalan hakları (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">bₚ = Fₚ - D'ₚ</code>), önce <span class="font-semibold">2 MV</span>, sonra <span class="font-semibold">3 MV</span>, en son diğer illere SPFA ile toplam <span class="font-semibold">Kota Yakınlığı</span> (<code class="px-1 bg-slate-100 rounded font-mono text-[11px]">Σ Rᵢ,ₚ / Qᵢ</code>) maksimize edilerek kademeli dağıtılır.
           </p>
         </div>
 
@@ -487,7 +487,7 @@
             <div>
               <h3 class="text-sm font-extrabold text-indigo-950">Milli Bakiye (3. &amp; 4. Aşama) Vekil Akışı</h3>
               <p class="text-[11px] text-indigo-700/80">
-                Bakiye vekillerinin hangi illere hangi Kota Yakınlığıyla atandığını ve eksiltilen direkt vekilleri inceleyin.
+                Öncelik sırası — Bakiye Dağıtımı: 2 MV → 3 MV → Diğer · Eksiltme: 3 MV → 2 MV → Diğer
               </p>
             </div>
             <div class="flex items-center gap-1.5 text-[11px]">
