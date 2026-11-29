@@ -1,23 +1,21 @@
-# Türkiye Seçim Simülasyonu (Yerel SVG Haritalı)
+# Türkiye Seçim Simülasyonu — v11 (81 İl & 973 İlçe Deneme Sürümü)
 
-2023 genel seçim sonuçlarını baz alan, Dirichlet belirsizlik örneklemesi, IPF (RAS) ulusal tutarlılık dengelemesi, ittifak yönetimi, D'Hondt ve 4 aşamalı Milli Bakiye (SPFA Min-Cost Max-Flow) destekli, yerel 81 il SVG haritalı interaktif Türkiye seçim simülatörü.
+Bu deneme sürümü, önceki tüm özellikleri (2023 Bazlı Kayıp-Paylaşım Swing, 2 Aşamalı Oy Dağıtım Grupları, Dirichlet Belirsizlik + IPF/RAS, İttifak Yönetimi, D'Hondt & 4 Aşamalı SPFA Milli Bakiye) korurken **tüm Türkiye (81 il · 973 ilçe)** ilçe haritası ve ilçe simülasyonu katmanını ekler.
 
-## Dosya Yapısı
+## Yeni Özellikler (v11 Deneme)
 
-- `index.html` — Sayfa iskeleti ve arayüz düzeni
-- `css/style.css` — Özel stiller (harita geçişleri, kaydırma çubuğu, tipografi)
-- `assets/tr-adm1.svg` — 81 ilin ham SVG vektör haritası (`TR-01`..`TR-81`)
-- `js/data.js` — Parti tanımları, 81 ilin 14 Mayıs 2023 verileri, hazır senaryolar ve ittifak şablonları
-- `js/state.js` — Uygulamanın anlık durum (state) yönetimi
-- `js/math.js` — Tohumlu PRNG, Gamma, Dirichlet dağılımı ve IPF (RAS) dengeleme fonksiyonları
-- `js/engine.js` — İttifak birimleri, SPFA optimizasyonu, D'Hondt, 4 aşamalı Milli Bakiye ve ana simülasyon motoru
-- `js/turkey-map-data.js` — `TR-adm1.svg` içindeki 81 il poligonları ve hesaplanmış iç merkez koordinatları
-- `js/map.js` — D3.js yerel SVG 81 il haritası, vekil noktaları, il etiketleri ve hover tooltip
-- `js/ui.js` — Kontrol panelleri, TBMM özet kartları, ittifak yönetimi, il kanıtı ve 81 il sonuç tablosu
-- `js/main.js` — Yardımcı fonksiyonlar, olay dinleyicileri ve güvenli başlatma (`safeBoot`)
+1. **Çift Düzeyli Ana Harita (`81 İl` ↔ `973 İlçe (TR)`):**
+   - Harita üst çubuğundan tek tıkla 81 İl haritası ile 973 İlçeli Türkiye Geneli haritası arasında geçiş yapılır.
+   - 973 ilçe görünümünde 81 ilin dış sınırları üst katmanda net biçimde çizilir; fare tekerleği ve `+ / − / ↺` düğmeleriyle yakınlaştırma/kaydırma yapılabilir.
+   - Haritanın altında 973 ilçe için ülke geneli parti birincilikleri ve el değiştiren ilçe özeti gösterilir.
+2. **Tüm 81 İl İçin Seçili İl İlçe Haritası ve Verileri Paneli:**
+   - Haritada veya 81 il tablosunda herhangi bir ile (veya 973 ilçe modunda bir ilçeye) tıklandığında o ilin yakınlaştırılabilir ilçe haritası, seçili ilçe detay tablosu ve ilçe-il IPF doğrulama tablosu açılır.
+   - İstenirse üst çubuktaki **İlçe Paneli** kutucuğundan veya kartın sağ üstünden açılıp kapatılabilir.
+3. **Veri Durumu & CSV/JSON 2023 Veri İçe Aktarma:**
+   - **Tokat (60):** 14 Mayıs 2023 gerçek 12 ilçe verisiyle çalışır.
+   - **Diğer 80 İl:** Şimdilik o ilin 2023 baz ortalamasını kullanan **Yer Tutucu (Placeholder)** verilerle çalışır (İlçe Belirsizliği 0–100 kaydırıcısıyla anında ilçe farkları üretilip il hedefine IPF ile dengelenebilir).
+   - **📥 2023 Veri Yükle (CSV/JSON)** ve **📄 Şablon CSV** düğmeleriyle gerçek 2023 YSK ilçe sonuçları doğrudan tarayıcıdan yüklenebilir.
 
 ## Çalıştırma
 
-Ek bir derleme aracına veya harici harita sunucusuna gerek yoktur:
-- Yerelde çalıştırmak için `index.html` dosyasına çift tıklamanız yeterlidir.
-- GitHub Pages üzerinde yayınlamak için tüm dosyaları deponun kök dizinine yükleyip **Settings → Pages** bölümünden `main` dalını seçin.
+Klasör yapısını koruyarak (`index.html`, `css/style.css`, `js/*.js`) doğrudan tarayıcıda açabilir veya GitHub Pages'te ayrı bir dal/repo olarak yayınlayabilirsiniz.
