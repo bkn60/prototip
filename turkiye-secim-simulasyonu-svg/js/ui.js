@@ -508,7 +508,11 @@ function renderSummaryCards() {
         <span><strong>4. Aşama Milli Bakiye:</strong> ${sim.nationalRemainderPool} MV</span>
         ${overhangTxt}
       </div>
-      <span class="font-bold text-indigo-800">Ort. Kota Yakınlığı: %${sim.mbAvgProximityPct.toFixed(1)}</span>
+      <span class="font-bold text-indigo-800">${
+        sim.hasMultiMemberAlliance
+          ? `Ort. İttifak Kota Yakınlığı: %${sim.mbAvgProximityPct.toFixed(1)} · Parti Ort.: %${(sim.mbAvgPartyProximityPct ?? sim.mbAvgProximityPct).toFixed(1)}`
+          : `Ort. Kota Yakınlığı: %${sim.mbAvgProximityPct.toFixed(1)}`
+      }</span>
     `;
   } else {
     mbBarEl.classList.add('hidden');
@@ -778,10 +782,10 @@ function renderMilliBakiyeInspector() {
                 : '';
           const hasAllProx = a.allianceProximity !== null && a.allianceProximity !== undefined;
           const allProxBadge = hasAllProx
-            ? `<span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-amber-500/30 text-amber-200' : 'bg-amber-100 text-amber-900'}" title="${escapeHtml(a.allianceName)} Kota Yakınlığı">İtt %${(a.allianceProximity * 100).toFixed(0)}</span>`
+            ? `<span class="font-mono font-bold text-[10px] px-1 rounded ${isSelected ? 'bg-amber-500/30 text-amber-200' : 'bg-amber-100 text-amber-900'}" title="${escapeHtml(a.allianceName)} Kota Yakınlığı (Öncelikli)">İtt %${(a.allianceProximity * 100).toFixed(1)}</span>`
             : '';
           const proxTitle = hasAllProx
-            ? `Parti Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)}) · İttifak Artık: ${Math.round(a.allianceRemVote || 0).toLocaleString('tr-TR')} (%${(a.allianceProximity * 100).toFixed(1)}) / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')}`
+            ? `İttifak Artık: ${Math.round(a.allianceRemVote || 0).toLocaleString('tr-TR')} (%${(a.allianceProximity * 100).toFixed(1)}) · Parti Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)}) / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')}`
             : `Artık Oy: ${Math.round(a.remVote).toLocaleString('tr-TR')} / İl Kotası: ${Math.round(a.quota).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})`;
           return `
             <button
@@ -798,8 +802,8 @@ function renderMilliBakiyeInspector() {
               <span class="font-bold">${a.provName}</span>
               ${prioBadge}
               <span class="${isSelected ? 'text-slate-300' : 'text-slate-500'}">${p.short} ${allTag}</span>
-              <span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-slate-800 text-indigo-300' : 'bg-indigo-50 text-indigo-800'}" title="Parti Kota Yakınlığı">${hasAllProx ? 'P ' : ''}%${(a.proximity * 100).toFixed(0)}</span>
               ${allProxBadge}
+              <span class="font-mono text-[10px] px-1 rounded ${isSelected ? 'bg-slate-800 text-indigo-300' : 'bg-indigo-50 text-indigo-800'}" title="Parti Kota Yakınlığı">${hasAllProx ? 'P ' : ''}%${(a.proximity * 100).toFixed(1)}</span>
             </button>
           `;
         })
@@ -1003,7 +1007,7 @@ function renderProvinceProof(res) {
                 : '';
               const hasAllProx = a.allianceProximity !== null && a.allianceProximity !== undefined;
               const proxDetailHtml = hasAllProx
-                ? `Parti: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)}) <span class="text-amber-800 font-bold">· İtt: %${(a.allianceProximity * 100).toFixed(1)}</span>`
+                ? `<span class="text-amber-800 font-bold">İtt: %${(a.allianceProximity * 100).toFixed(1)}</span> · Parti: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)})`
                 : `Artık: ${Math.round(a.remVote).toLocaleString('tr-TR')} (%${(a.proximity * 100).toFixed(1)} Kota)`;
               return `
                 <li class="flex items-center justify-between gap-1 text-[11px] py-0.5 tabular-nums">

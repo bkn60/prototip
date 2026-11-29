@@ -874,6 +874,22 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
         pp.quotaProximity[pid] = 0;
       }
     }
+
+    // 4B ittifak içi eksiltme sonrası ittifakların fiili artık oy ve kota yakınlıklarını güncelle
+    pp.allianceRemainderVotes = {};
+    pp.allianceQuotaProximity = {};
+    for (const ent of entityList) {
+      if (ent.type !== 'alliance' || ent.members.length <= 1) continue;
+      const actualAllDirect = ent.members.reduce((acc, m) => acc + (pp.dCur[m] || 0), 0);
+      if (pInfo.quota > 1e-9) {
+        const effRem = Math.max(0, (pInfo.entityAbsVotes[ent.id] || 0) - actualAllDirect * pInfo.quota);
+        pp.allianceRemainderVotes[ent.id] = effRem;
+        pp.allianceQuotaProximity[ent.id] = Math.min(1, effRem / pInfo.quota);
+      } else {
+        pp.allianceRemainderVotes[ent.id] = 0;
+        pp.allianceQuotaProximity[ent.id] = 0;
+      }
+    }
   }
 
   // =====================================================================
@@ -920,12 +936,13 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
 
     if (finalOpenProvinces.length > 0 && nationalRemainderPool > 0) {
       // Maliyet hiyerarşisi (IEEE-754 tam sayı hassasiyeti içinde güvenli):
-      // 1) Kendi ittifakının boş kontenjanı (1. bakiye):   -1_000_000_000 - proxScore
-      // 2) Kendi ittifakının boş kontenjanı (2.+ bakiye):    -950_000_000 - proxScore
+      // 1) Kendi ittifakının boş kontenjanı (1. bakiye): -100_000_000_000 - proxScore
+      // 2) Kendi ittifakının boş kontenjanı (2.+ bakiye): -90_000_000_000 - proxScore
       // 3) Diğer boş kontenjanlar (yedek, 1. bakiye):                   0 - proxScore
-      // 4) Diğer boş kontenjanlar (yedek, 2.+ bakiye):        +50_000_000 - proxScore
-      const ALLIANCE_PRIORITY = 1000000000;
-      const OVERFLOW_PENALTY = 50000000;
+      // 4) Diğer boş kontenjanlar (yedek, 2.+ bakiye):    +10_000_000_000 - proxScore
+      // proxScore içinde birincil: İttifak Kota Yakınlığı, ikincil: Parti Kota Yakınlığı
+      const ALLIANCE_PRIORITY = 100000000000;
+      const OVERFLOW_PENALTY = 10000000000;
 
       // Kademeli öncelik: 0 = 2 MV iller -> 1 = 3 MV iller -> 2 = Diğer iller
       for (let tier = 0; tier <= 2; tier++) {
@@ -1000,13 +1017,21 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
             const prov = tierProvs[mIdx];
             const pInfo = byProvinceEntity[prov.id];
             const pp = byProvinceParty[prov.id];
-            const prox = pp.quotaProximity[pid] || 0;
+            const isAllMember = Boolean(ent && ent.type === 'alliance' && ent.members.length > 1);
+            const partyProx = pp.quotaProximity[pid] || 0;
+            const allProx = isAllMember
+              ? (pp.allianceQuotaProximity[eid] ?? (pInfo.quotaProximity[eid] || 0))
+              : partyProx;
             // Artık oy 0 ise bile o ilde partinin D'Hondt potansiyeline göre anlamlı küçük tie-breaker
             const tieBreak =
               pInfo.quota > 1e-9
                 ? Math.min(0.99, (pInfo.partyAbsVotes[pid] || 0) / ((pp.dCur[pid] + 1) * pInfo.quota))
                 : 0;
-            const proxScore = Math.round(prox * 1000000 + tieBreak * 100);
+            // Birincil: İttifak Kota Yakınlığı (0..1e9), İkincil: Parti Kota Yakınlığı (0..99.990)
+            const proxScore =
+              Math.round(allProx * 10000) * 100000 +
+              Math.round(partyProx * 9999) * 10 +
+              Math.round(tieBreak * 9);
 
             // A) Kendi ittifakı/birimi için boş kontenjan olan il -> KESİN ÖNCELİK
             const sn = slotNodes[`${prov.id}::${eid}`];
@@ -1077,8 +1102,12 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
                   remVote: pp.remainderVotes[pid] || 0,
                   quota: pInfo.quota || 0,
                   proximity: pp.quotaProximity[pid] || 0,
-                  allianceRemVote: ent && ent.type === 'alliance' ? (pInfo.remainderVotes[ent.id] || 0) : null,
-                  allianceProximity: ent && ent.type === 'alliance' ? (pInfo.quotaProximity[ent.id] || 0) : null,
+                  allianceRemVote: ent && ent.type === 'alliance'
+                    ? (pp.allianceRemainderVotes[ent.id] ?? (pInfo.remainderVotes[ent.id] || 0))
+                    : null,
+                  allianceProximity: ent && ent.type === 'alliance'
+                    ? (pp.allianceQuotaProximity[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
+                    : null,
                   isOverflow,
                 };
                 pp.mbAssignments.push(outRec);
@@ -1149,8 +1178,12 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
         macroDirectSeats: pInfo.s1[ent.id] || 0,
         macroOpenSlots: pp.entityOpenSlots[ent.id] || 0,
         deductedSeats: pInfo.ded[ent.id] || 0,
-        remVote: pInfo.remainderVotes[ent.id] || 0,
-        quotaProximity: pInfo.quotaProximity[ent.id] || 0,
+        remVote: pp.allianceRemainderVotes
+          ? (pp.allianceRemainderVotes[ent.id] ?? (pInfo.remainderVotes[ent.id] || 0))
+          : (pInfo.remainderVotes[ent.id] || 0),
+        quotaProximity: pp.allianceQuotaProximity
+          ? (pp.allianceQuotaProximity[ent.id] ?? (pInfo.quotaProximity[ent.id] || 0))
+          : (pInfo.quotaProximity[ent.id] || 0),
         memberSeats: memberSeatsObj,
         memberDirectSeats: memberDirectObj,
         memberMBSeats: memberMBObj,
@@ -1180,9 +1213,15 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
     };
   }
 
+  const getPrimaryProx = (rec) =>
+    rec.allianceProximity !== null && rec.allianceProximity !== undefined
+      ? rec.allianceProximity
+      : rec.proximity;
+
   allAssignments.sort(
     (a, b) =>
       ((a.priorityTier ?? 2) - (b.priorityTier ?? 2)) ||
+      (getPrimaryProx(b) - getPrimaryProx(a)) ||
       (b.proximity - a.proximity) ||
       (b.remVote - a.remVote)
   );
@@ -1194,6 +1233,10 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
   );
 
   const avgProximityPct =
+    allAssignments.length > 0
+      ? (allAssignments.reduce((acc, a) => acc + getPrimaryProx(a), 0) / allAssignments.length) * 100
+      : 0;
+  const avgPartyProximityPct =
     allAssignments.length > 0
       ? (allAssignments.reduce((acc, a) => acc + a.proximity, 0) / allAssignments.length) * 100
       : 0;
@@ -1220,6 +1263,7 @@ function computeMilliBakiye(provincesList, votesPctGetter, eligibleIds, entities
     allAssignments,
     mbDeductions: rawDeductions,
     avgProximityPct,
+    avgPartyProximityPct,
   };
 }
 
@@ -1784,6 +1828,7 @@ function runSimulation() {
   let mbAllAssignments = [];
   let mbDeductions = [];
   let mbAvgProximityPct = 0;
+  let mbAvgPartyProximityPct = 0;
 
   if (state.seatSystem === 'milliBakiye') {
     const mb = computeMilliBakiye(
@@ -1808,6 +1853,7 @@ function runSimulation() {
     mbAllAssignments = mb.allAssignments;
     mbDeductions = mb.mbDeductions;
     mbAvgProximityPct = mb.avgProximityPct;
+    mbAvgPartyProximityPct = mb.avgPartyProximityPct;
 
     for (const prov of PROVINCES) {
       const res = provinceResults[prov.id];
@@ -1916,6 +1962,7 @@ function runSimulation() {
     mbAllAssignments,
     mbDeductions,
     mbAvgProximityPct,
+    mbAvgPartyProximityPct,
     eligibleParties: activePool,
   };
 }
