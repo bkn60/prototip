@@ -94,3 +94,13 @@ input[type='range'] {
   border: none;
   border-radius: 9999px;
 }
+
+/* Cumhurbaşkanlığı parti->aday matris girdileri */
+.pres-transfer-input {
+  -moz-appearance: textfield;
+}
+.pres-transfer-input::-webkit-outer-spin-button,
+.pres-transfer-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
