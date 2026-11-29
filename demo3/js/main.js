@@ -124,6 +124,144 @@ function focusPartyOnMaps(partyId) {
   showToast(`Haritalarda ${PARTY_MAP[partyId].short} oy dağılımı gösteriliyor.`);
 }
 
+function syncColorsInCurrentSim() {
+  const sim = state.sim;
+  if (!sim) return;
+  const allById = Object.fromEntries(state.alliances.map((a) => [a.id, a]));
+
+  if (Array.isArray(sim.allianceStats)) {
+    for (const st of sim.allianceStats) {
+      if (allById[st.id]) st.color = allById[st.id].color;
+    }
+  }
+  if (sim.provinceResults) {
+    for (const pk of Object.keys(sim.provinceResults)) {
+      const res = sim.provinceResults[pk];
+      if (Array.isArray(res.allianceBreakdown)) {
+        for (const ab of res.allianceBreakdown) {
+          if (allById[ab.id]) ab.color = allById[ab.id].color;
+        }
+      }
+      if (Array.isArray(res.mbDeductionRecords)) {
+        for (const d of res.mbDeductionRecords) {
+          if (d.entityId && allById[d.entityId]) d.displayColor = allById[d.entityId].color;
+          else if (d.partyId && PARTY_MAP[d.partyId]) d.displayColor = PARTY_MAP[d.partyId].color;
+        }
+      }
+    }
+  }
+  if (Array.isArray(sim.mbDeductions)) {
+    for (const d of sim.mbDeductions) {
+      if (d.entityId && allById[d.entityId]) d.displayColor = allById[d.entityId].color;
+      else if (d.partyId && PARTY_MAP[d.partyId]) d.displayColor = PARTY_MAP[d.partyId].color;
+    }
+  }
+}
+
+function setPartyColor(partyId, hexColor, finalize = false) {
+  const party = PARTY_MAP[partyId];
+  if (!party || !/^#[0-9a-f]{6}$/i.test(String(hexColor || ''))) return;
+  party.color = hexColor.toUpperCase();
+
+  const rangeEl = document.querySelector(`[data-party-range="${partyId}"]`);
+  if (rangeEl) rangeEl.style.accentColor = party.color;
+
+  // Sol paneldeki oy grupları & ittifak parti rozet noktalarını yeniden çizmeden anlık güncelle (picker açık kalır)
+  document.querySelectorAll(`[data-party-id="${partyId}"] span.rounded-full`).forEach((dot) => {
+    dot.style.background = party.color;
+  });
+
+  syncColorsInCurrentSim();
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  renderTableBody();
+
+  if (finalize) {
+    renderVoteGroupsUI();
+    renderAlliancesUI();
+  }
+}
+
+function resetPartyColors() {
+  for (const p of PARTIES) {
+    if (DEFAULT_PARTY_COLORS[p.id]) {
+      p.color = DEFAULT_PARTY_COLORS[p.id];
+    }
+  }
+  syncColorsInCurrentSim();
+  updatePartyControlsUI();
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  renderTableBody();
+  showToast('Tüm parti renkleri varsayılana sıfırlandı.');
+}
+
+function setAllianceColor(allianceId, hexColor, finalize = false) {
+  const targetAll = state.alliances.find((a) => a.id === allianceId);
+  if (!targetAll || !/^#[0-9a-f]{6}$/i.test(String(hexColor || ''))) return;
+  targetAll.color = hexColor.toUpperCase();
+
+  syncColorsInCurrentSim();
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+
+  if (finalize) {
+    const colorInp = document.querySelector(`[data-all-color="${allianceId}"]`);
+    if (colorInp) colorInp.value = targetAll.color;
+  }
+}
+
+function setMainMapAllianceFocus(focusId) {
+  state.mapAllianceFocusId = focusId || 'all';
+  state.mapMode = 'alliance';
+  renderSummaryCards();
+  updateMapVisuals();
+  renderProvinceDetail();
+}
+
+function setDistrictMapAllianceFocus(focusId) {
+  state.districtMapAllianceFocusId = focusId || 'all';
+  state.districtMapMode = 'alliance';
+  renderDistrictDemoPanel();
+}
+
+function focusAllianceOnMaps(allianceId) {
+  const targetAll = state.alliances.find((a) => a.id === allianceId && a.members.length > 0);
+  if (!targetAll) return;
+
+  const alreadyFocused =
+    state.mapMode === 'alliance' &&
+    state.mapAllianceFocusId === allianceId &&
+    state.districtMapMode === 'alliance' &&
+    state.districtMapAllianceFocusId === allianceId;
+
+  if (alreadyFocused) {
+    state.mapAllianceFocusId = 'all';
+    state.districtMapAllianceFocusId = 'all';
+    renderSummaryCards();
+    updateMapVisuals();
+    renderDistrictDemoPanel();
+    showToast('İttifak haritası "Tümü (Kazanan İttifak)" görünümüne döndürüldü.');
+    return;
+  }
+
+  state.mapMode = 'alliance';
+  state.mapAllianceFocusId = allianceId;
+  state.districtMapMode = 'alliance';
+  state.districtMapAllianceFocusId = allianceId;
+  renderSummaryCards();
+  updateMapVisuals();
+  renderDistrictDemoPanel();
+  renderProvinceDetail();
+  showToast(`Haritalarda ${targetAll.name} oy dağılımı gösteriliyor.`);
+}
+
 function setShowProvinceDistrictPanel(visible, scrollIntoView = false) {
   state.showProvinceDistrictPanel = Boolean(visible);
   renderSummaryCards();
@@ -606,6 +744,45 @@ function bindAllEvents() {
     natVoteGrid.addEventListener('click', (e) => {
       const card = e.target.closest('[data-national-party-card]');
       if (card) focusPartyOnMaps(card.getAttribute('data-national-party-card'));
+    });
+  }
+
+  // Parti renklerini sıfırlama
+  const resetColorsBtn = document.getElementById('resetPartyColorsBtn');
+  if (resetColorsBtn) {
+    resetColorsBtn.addEventListener('click', resetPartyColors);
+  }
+
+  // İttifak haritası hızlı seçici & 2023 ittifak şablonu bağlantıları
+  const mainAllLegend = document.getElementById('mapAllianceLegendBar');
+  if (mainAllLegend) {
+    mainAllLegend.addEventListener('click', (e) => {
+      if (e.target.closest('[data-load-preset-alliances]')) {
+        applyAlliancePreset2023();
+        return;
+      }
+      const btn = e.target.closest('[data-main-alliance-pick]');
+      if (btn) setMainMapAllianceFocus(btn.getAttribute('data-main-alliance-pick'));
+    });
+  }
+
+  const distAllLegend = document.getElementById('districtAllianceLegendBar');
+  if (distAllLegend) {
+    distAllLegend.addEventListener('click', (e) => {
+      if (e.target.closest('[data-load-preset-alliances]')) {
+        applyAlliancePreset2023();
+        return;
+      }
+      const btn = e.target.closest('[data-dist-alliance-pick]');
+      if (btn) setDistrictMapAllianceFocus(btn.getAttribute('data-dist-alliance-pick'));
+    });
+  }
+
+  const allSummaryBar = document.getElementById('allianceSummaryBar');
+  if (allSummaryBar) {
+    allSummaryBar.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-alliance-focus-chip]');
+      if (chip) focusAllianceOnMaps(chip.getAttribute('data-alliance-focus-chip'));
     });
   }
   document.getElementById('seatDotSizeSelect').addEventListener('change', (e) => {

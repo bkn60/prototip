@@ -10,7 +10,14 @@ function buildPartyControlsOnce() {
       <div class="p-2 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white transition space-y-1.5" data-party-row="${p.id}">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="w-3 h-3 rounded-full shrink-0 shadow-xs" style="background:${p.color}"></span>
+            <input
+              type="color"
+              data-party-color="${p.id}"
+              value="${p.color}"
+              class="color-dot-input w-3.5 h-3.5 shrink-0"
+              title="${p.short} rengini değiştir"
+              aria-label="${p.short} rengini değiştir"
+            />
             <span class="text-xs font-extrabold text-slate-900">${p.short}</span>
             <span data-party-badge="${p.id}" class="text-[9.5px] font-bold px-1.5 py-0.5 rounded-md hidden"></span>
           </div>
@@ -58,6 +65,15 @@ function buildPartyControlsOnce() {
       recomputeAndRender(pid);
     });
   });
+
+  container.querySelectorAll('[data-party-color]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      setPartyColor(inp.getAttribute('data-party-color'), inp.value, false);
+    });
+    inp.addEventListener('change', () => {
+      setPartyColor(inp.getAttribute('data-party-color'), inp.value, true);
+    });
+  });
 }
 
 function updatePartyControlsUI(activeInputPartyId = null) {
@@ -80,8 +96,15 @@ function updatePartyControlsUI(activeInputPartyId = null) {
     const numEl = document.querySelector(`[data-party-num="${p.id}"]`);
     const simEl = document.querySelector(`[data-party-sim="${p.id}"]`);
     const bEl = document.querySelector(`[data-party-badge="${p.id}"]`);
+    const colorEl = document.querySelector(`[data-party-color="${p.id}"]`);
 
-    if (rangeEl) rangeEl.value = (state.targetVotes[p.id] || 0).toFixed(1);
+    if (rangeEl) {
+      rangeEl.value = (state.targetVotes[p.id] || 0).toFixed(1);
+      rangeEl.style.accentColor = p.color;
+    }
+    if (colorEl && colorEl.value.toLowerCase() !== p.color.toLowerCase()) {
+      colorEl.value = p.color;
+    }
     if (numEl && activeInputPartyId !== p.id) {
       numEl.value = (state.targetVotes[p.id] || 0).toFixed(1);
     }
@@ -370,7 +393,14 @@ function renderAlliancesUI() {
         <div class="p-2.5 rounded-lg bg-white border border-amber-200/90 space-y-2 shadow-xs">
           <div class="flex items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${all.color}"></span>
+              <input
+                type="color"
+                value="${all.color}"
+                data-all-color="${all.id}"
+                class="color-dot-input w-3.5 h-3.5 shrink-0"
+                title="İttifak rengini değiştir"
+                aria-label="${escapeHtml(all.name)} rengini değiştir"
+              />
               <input
                 type="text"
                 value="${escapeHtml(all.name)}"
@@ -420,6 +450,15 @@ function renderAlliancesUI() {
         targetAll.name = inp.value.trim() || targetAll.name;
         recomputeAndRender();
       }
+    });
+  });
+
+  container.querySelectorAll('[data-all-color]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      setAllianceColor(inp.getAttribute('data-all-color'), inp.value, false);
+    });
+    inp.addEventListener('change', () => {
+      setAllianceColor(inp.getAttribute('data-all-color'), inp.value, true);
     });
   });
 }
@@ -650,6 +689,291 @@ function renderDistrictMapPartyLegend(distSim) {
   `;
 }
 
+function renderMainMapAllianceLegend() {
+  const sim = state.sim;
+  const legendEl = document.getElementById('mapAllianceLegendBar');
+  if (!sim || !legendEl) return;
+
+  if (state.mapMode !== 'alliance') {
+    legendEl.classList.add('hidden');
+    return;
+  }
+
+  const isDistLevel = state.mapLevel === 'district';
+  const unitName = isDistLevel ? 'ilçe' : 'il';
+  const stats = computeMainMapAllianceStats(sim, isDistLevel, state.mapAllianceFocusId);
+  if (state.mapAllianceFocusId !== stats.focusId) {
+    state.mapAllianceFocusId = stats.focusId;
+  }
+
+  legendEl.classList.remove('hidden');
+
+  if (!stats.ctx.hasActiveAlliances) {
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-amber-950 leading-snug">
+          <strong>Henüz aktif ittifak yok:</strong> Sol panelden ittifak oluşturabilir veya <strong>2023 İttifakları</strong>'nı tek tıkla yükleyerek ittifak bazlı haritayı görebilirsiniz. (Şu an tüm partiler tekil blok olarak gösteriliyor.)
+        </span>
+        <button
+          type="button"
+          data-load-preset-alliances="1"
+          class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] transition shadow-xs shrink-0"
+        >
+          2023 İttifaklarını Yükle
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const pillsHtml = [
+    `<button
+      type="button"
+      data-main-alliance-pick="all"
+      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition ${
+        stats.focusId === 'all'
+          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+          : 'bg-white text-slate-700 border-amber-200 hover:border-amber-400'
+      }"
+    >
+      <span>Tümü (Kazanan)</span>
+    </button>`,
+    ...stats.ctx.activeAlliances.map((a) => {
+      const active = stats.focusId === a.id;
+      return `
+        <button
+          type="button"
+          data-main-alliance-pick="${escapeHtml(a.id)}"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition ${
+            active
+              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+              : 'bg-white text-slate-700 border-amber-200 hover:border-amber-400'
+          }"
+        >
+          <span class="w-2 h-2 rounded-full shrink-0" style="background:${a.color}"></span>
+          <span>${escapeHtml(a.name)}</span>
+        </button>
+      `;
+    }),
+  ].join('');
+
+  if (stats.focusBlock) {
+    const blk = stats.focusBlock;
+    const scale = buildPartyColorScale(blk.color, stats.minVal, stats.maxVal);
+    const midVal = (stats.minVal + stats.maxVal) / 2;
+    const membersTxt = blk.members.map((m) => PARTY_MAP[m]?.short || m).join(' + ');
+
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-amber-200 font-extrabold text-slate-900">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${blk.color}"></span>
+            <span>${escapeHtml(blk.name)}</span>
+            <span class="text-slate-500 font-semibold">· Ulusal %${stats.nationalPct.toFixed(2)}</span>
+            ${!isDistLevel ? `<span class="text-indigo-700 font-bold">· ${stats.totalSeats} MV</span>` : ''}
+          </span>
+          <span class="text-[10px] text-slate-500">(${membersTxt})</span>
+          <span class="text-slate-600">
+            1. olduğu ${unitName}: <strong class="text-slate-900">${stats.firstCount} / ${stats.totalCount}</strong>
+          </span>
+          <span class="text-slate-300">|</span>
+          <span class="text-slate-600">
+            En yüksek: <strong class="text-slate-900">%${stats.maxVal.toFixed(2)}</strong> (${escapeHtml(stats.maxLabel)})
+          </span>
+          <span class="text-slate-600">
+            · En düşük: <strong class="text-slate-900">%${stats.minVal.toFixed(2)}</strong> (${escapeHtml(stats.minLabel)})
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 min-w-[200px] sm:min-w-[240px]">
+          <span class="text-[10px] font-bold text-slate-500">%${stats.minVal.toFixed(1)}</span>
+          <div class="flex-1">
+            <div class="party-scale-bar w-full" style="background:${scale.gradientCss}"></div>
+            <div class="flex justify-between text-[9px] text-slate-400 mt-0.5">
+              <span>Düşük</span>
+              <span>%${midVal.toFixed(1)}</span>
+              <span>Yüksek</span>
+            </div>
+          </div>
+          <span class="text-[10px] font-bold text-slate-800">%${stats.maxVal.toFixed(1)}</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1 pt-1.5 border-t border-amber-200/70">
+        <span class="text-[10px] font-bold text-amber-900 mr-1">İttifak Görünümü:</span>
+        ${pillsHtml}
+      </div>
+    `;
+  } else {
+    const winChipsHtml = stats.ctx.blocks
+      .filter((b) => (stats.winnersCount[b.id] || 0) > 0)
+      .sort((a, b) => (stats.winnersCount[b.id] || 0) - (stats.winnersCount[a.id] || 0))
+      .map(
+        (b) => `
+          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 font-bold text-slate-800">
+            <span class="w-2 h-2 rounded-full" style="background:${b.color}"></span>
+            <span>${escapeHtml(b.short)}: ${stats.winnersCount[b.id]}</span>
+          </span>
+        `
+      )
+      .join('');
+
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-extrabold text-amber-950">${isDistLevel ? '973 İlçe' : '81 İl'} İttifak Birincilikleri:</span>
+          ${winChipsHtml}
+        </div>
+        <span class="text-[10.5px] font-semibold text-amber-900">
+          El Değiştiren Blok: <strong>${stats.flippedCount} / ${stats.totalCount}</strong>
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1 pt-1.5 border-t border-amber-200/70">
+        <span class="text-[10px] font-bold text-amber-900 mr-1">Tek İttifak Odakla:</span>
+        ${pillsHtml}
+      </div>
+    `;
+  }
+}
+
+function renderDistrictMapAllianceLegend(distSim) {
+  const legendEl = document.getElementById('districtAllianceLegendBar');
+  if (!distSim || !legendEl) return;
+
+  if (state.districtMapMode !== 'alliance') {
+    legendEl.classList.add('hidden');
+    return;
+  }
+
+  const stats = computeDistrictMapAllianceStats(distSim, state.districtMapAllianceFocusId);
+  if (state.districtMapAllianceFocusId !== stats.focusId) {
+    state.districtMapAllianceFocusId = stats.focusId;
+  }
+
+  legendEl.classList.remove('hidden');
+
+  if (!stats.ctx.hasActiveAlliances) {
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-amber-950 leading-snug">
+          <strong>Aktif ittifak bulunmuyor:</strong> İttifak bazlı ilçe haritasını görmek için sol panelden ittifak oluşturun veya 2023 ittifaklarını yükleyin.
+        </span>
+        <button
+          type="button"
+          data-load-preset-alliances="1"
+          class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] transition shadow-xs shrink-0"
+        >
+          2023 İttifaklarını Yükle
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const pillsHtml = [
+    `<button
+      type="button"
+      data-dist-alliance-pick="all"
+      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition ${
+        stats.focusId === 'all'
+          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+          : 'bg-white text-slate-700 border-amber-200 hover:border-amber-400'
+      }"
+    >
+      <span>Tümü (Kazanan)</span>
+    </button>`,
+    ...stats.ctx.activeAlliances.map((a) => {
+      const active = stats.focusId === a.id;
+      return `
+        <button
+          type="button"
+          data-dist-alliance-pick="${escapeHtml(a.id)}"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition ${
+            active
+              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+              : 'bg-white text-slate-700 border-amber-200 hover:border-amber-400'
+          }"
+        >
+          <span class="w-2 h-2 rounded-full shrink-0" style="background:${a.color}"></span>
+          <span>${escapeHtml(a.name)}</span>
+        </button>
+      `;
+    }),
+  ].join('');
+
+  if (stats.focusBlock) {
+    const blk = stats.focusBlock;
+    const scale = buildPartyColorScale(blk.color, stats.minVal, stats.maxVal);
+    const midVal = (stats.minVal + stats.maxVal) / 2;
+    const rangeInfo = scale.isUniform
+      ? `<span class="text-slate-600">Tüm ilçelerde eşit: <strong class="text-slate-900">%${stats.maxVal.toFixed(2)}</strong></span>`
+      : `<span class="text-slate-600">En yüksek: <strong class="text-slate-900">%${stats.maxVal.toFixed(2)}</strong> (${escapeHtml(stats.maxLabel)}) · En düşük: <strong class="text-slate-900">%${stats.minVal.toFixed(2)}</strong> (${escapeHtml(stats.minLabel)})</span>`;
+
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white border border-amber-200 font-extrabold text-slate-900">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${blk.color}"></span>
+            <span>${escapeHtml(blk.name)}</span>
+            <span class="text-slate-500 font-semibold">· İl Ort. %${stats.provPct.toFixed(2)}</span>
+          </span>
+          <span class="text-slate-600">1. olduğu ilçe: <strong class="text-slate-900">${stats.firstCount} / ${stats.totalCount}</strong></span>
+          ${rangeInfo}
+        </div>
+
+        <div class="flex items-center gap-2 min-w-[180px] sm:min-w-[220px]">
+          <span class="text-[10px] font-bold text-slate-500">%${stats.minVal.toFixed(1)}</span>
+          <div class="flex-1">
+            <div class="party-scale-bar w-full" style="background:${scale.gradientCss}"></div>
+            <div class="flex justify-between text-[9px] text-slate-400 mt-0.5">
+              <span>Düşük</span>
+              <span>%${midVal.toFixed(1)}</span>
+              <span>Yüksek</span>
+            </div>
+          </div>
+          <span class="text-[10px] font-bold text-slate-800">%${stats.maxVal.toFixed(1)}</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1 pt-1.5 border-t border-amber-200/70">
+        <span class="text-[10px] font-bold text-amber-900 mr-1">İlçe İttifak Görünümü:</span>
+        ${pillsHtml}
+      </div>
+    `;
+  } else {
+    const winChipsHtml = stats.ctx.blocks
+      .filter((b) => (stats.winnersCount[b.id] || 0) > 0)
+      .sort((a, b) => (stats.winnersCount[b.id] || 0) - (stats.winnersCount[a.id] || 0))
+      .map(
+        (b) => `
+          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 font-bold text-slate-800">
+            <span class="w-2 h-2 rounded-full" style="background:${b.color}"></span>
+            <span>${escapeHtml(b.short)}: ${stats.winnersCount[b.id]}</span>
+          </span>
+        `
+      )
+      .join('');
+
+    legendEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-extrabold text-amber-950">İlçe İttifak Birincilikleri:</span>
+          ${winChipsHtml}
+        </div>
+        <span class="text-[10.5px] font-semibold text-amber-900">
+          El Değiştiren Blok: <strong>${stats.flippedCount} / ${stats.totalCount}</strong>
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1 pt-1.5 border-t border-amber-200/70">
+        <span class="text-[10px] font-bold text-amber-900 mr-1">İlçe Haritasında Odakla:</span>
+        ${pillsHtml}
+      </div>
+    `;
+  }
+}
+
 function renderSummaryCards() {
   const sim = state.sim;
   const baseSeats = state.baseSeats;
@@ -688,7 +1012,12 @@ function renderSummaryCards() {
 
   const isDistLevel = state.mapLevel === 'district';
   const isMapPartyMode = state.mapMode === 'party';
+  const isMapAllianceMode = state.mapMode === 'alliance';
   const activeMapParty = PARTY_MAP[state.mapPartyId] || PARTIES[0];
+  const focusedAllianceObj =
+    isMapAllianceMode && state.mapAllianceFocusId && state.mapAllianceFocusId !== 'all'
+      ? state.alliances.find((a) => a.id === state.mapAllianceFocusId && a.members.length > 0) || null
+      : null;
   const mapTitleEl = document.getElementById('mapTitle');
   const mapSubEl = document.getElementById('mapSubtitle');
   if (mapTitleEl) {
@@ -696,6 +1025,14 @@ function renderSummaryCards() {
       mapTitleEl.textContent = isDistLevel
         ? `973 İlçe · ${activeMapParty.short} Oy Dağılımı`
         : `81 İl · ${activeMapParty.short} Oy Dağılımı`;
+    } else if (isMapAllianceMode) {
+      mapTitleEl.textContent = focusedAllianceObj
+        ? isDistLevel
+          ? `973 İlçe · ${focusedAllianceObj.name} Oy Dağılımı`
+          : `81 İl · ${focusedAllianceObj.name} Oy Dağılımı`
+        : isDistLevel
+          ? '973 İlçe · İttifak Bazlı Seçim Haritası'
+          : '81 İl · İttifak Bazlı Seçim Haritası';
     } else {
       mapTitleEl.textContent = isDistLevel
         ? 'Türkiye Geneli İlçe Seçim Haritası (973 İlçe)'
@@ -707,6 +1044,10 @@ function renderSummaryCards() {
       mapSubEl.textContent = isDistLevel
         ? `${activeMapParty.name} partisinin 973 ilçedeki oy yoğunluğu (açıktan koyuya). Bir ilçeye tıklayarak il detayını açabilirsiniz.`
         : `${activeMapParty.name} partisinin 81 ildeki oy yoğunluğu ve kazandığı milletvekilleri (açıktan koyuya).`;
+    } else if (isMapAllianceMode) {
+      mapSubEl.textContent = focusedAllianceObj
+        ? `${focusedAllianceObj.name} ittifakının ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} toplam oy yoğunluğu (açıktan koyuya).`
+        : `İttifakların ve bağımsız partilerin ${isDistLevel ? '973 ilçedeki' : '81 ildeki'} toplam oyuna göre 1. olan bloklar ve ittifak bazlı vekiller.`;
     } else {
       mapSubEl.textContent = isDistLevel
         ? '973 ilçenin tamamını ülke genelinde görün; fare tekerleğiyle yakınlaştırın, bir ilçeye tıklayarak o ilin detay haritasını açın.'
@@ -714,6 +1055,7 @@ function renderSummaryCards() {
     }
   }
   renderMainMapPartyLegend();
+  renderMainMapAllianceLegend();
 
   const dotSel = document.getElementById('seatDotSizeSelect');
   if (dotSel) {
@@ -793,13 +1135,23 @@ function renderSummaryCards() {
       ...sim.allianceStats
         .slice()
         .sort((a, b) => b.totalSeats - a.totalSeats)
-        .map(
-          (a) => `
-          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 font-semibold text-slate-800">
+        .map((a) => {
+          const isFocused = state.mapMode === 'alliance' && state.mapAllianceFocusId === a.id;
+          return `
+          <button
+            type="button"
+            data-alliance-focus-chip="${escapeHtml(a.id)}"
+            title="${escapeHtml(a.name)} oy dağılımını haritalarda görmek için tıklayın"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold transition cursor-pointer ${
+              isFocused
+                ? 'bg-slate-900 text-white border border-slate-900 shadow-xs'
+                : 'bg-white text-slate-800 border border-amber-200 hover:border-amber-400'
+            }"
+          >
             <span class="w-2 h-2 rounded-full" style="background:${a.color}"></span>
-            <span>${escapeHtml(a.name)}: <strong class="text-slate-950">${a.totalSeats} MV</strong> (%${a.totalPct.toFixed(1)})</span>
-          </span>`
-        ),
+            <span>${escapeHtml(a.name)}: <strong class="${isFocused ? 'text-white' : 'text-slate-950'}">${a.totalSeats} MV</strong> (%${a.totalPct.toFixed(1)})</span>
+          </button>`;
+        }),
     ].join('');
   } else {
     allianceBarEl.classList.add('hidden');
@@ -1659,8 +2011,9 @@ function renderDistrictDemoPanel() {
     <span class="font-semibold text-amber-900">${ipfDesc}</span>
   `;
 
-  // Seçili ilin tek parti renk skalası ve ilçe SVG haritasını çiz/güncelle
+  // Seçili ilin tek parti / ittifak skalası ve ilçe SVG haritasını çiz/güncelle
   renderDistrictMapPartyLegend(distSim);
+  renderDistrictMapAllianceLegend(distSim);
   renderDistrictMap(distSim);
 
   // Seçili ilçe detay kutusu
